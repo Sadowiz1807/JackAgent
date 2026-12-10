@@ -1,0 +1,132 @@
+# contract.md — Rules user đã chốt cho hành vi của agent
+
+## 1. Đọc gì trước khi làm
+
+| Bước | Đọc | Khi nào |
+|---|---|---|
+| 1 | `.agent/contract.md` (file này) | **Luôn luôn**, trước mọi task |
+| 2 | `SKILL.md` (root) | Task đụng skill, resource, namespace, `skill_created` |
+| 3 | `docs/HARNESS.md` | Task đụng contract, Harness, state, quyền, khoá, recovery |
+| 4 | `docs/ARCHITETURE.md` | Task đụng cấu trúc thư mục, phân tầng, khái niệm |
+| 5 | `docs/RoadToDistillation.md` | Task đụng dữ liệu, distill, model, đánh giá |
+
+**AG-1**: Không bắt đầu viết code/sửa tài liệu khi chưa đọc đủ các file trên theo bảng.
+
+---
+
+## 2. Nguồn chuẩn và thứ tự thắng
+
+| Tài liệu | Sở hữu | Thắng khi xung đột về |
+|---|---|---|
+| `.agent/contract.md` | Hành vi agent | Hành vi |
+| `docs/ARCHITETURE.md` | Khái niệm, phân tầng, cấu trúc dự án | Khái niệm |
+| `docs/HARNESS.md` | Contract `root-step/1.1`, `root-decision/1.1`, `router/1.0`, `question/1.0`, `event/1.0`, `capability/1.0`, revision, quyền, scheduler, recovery | Contract và hành vi Harness |
+| `SKILL.md` | Namespace skill, `SKILL.md`, `resource.json`, compile, `skill_created` | Skill và resource |
+| `docs/RoadToDistillation.md` | Distill, dataset `root-sft/1.1`, QLoRA, cổng đánh giá | Dữ liệu và quy trình model |
+
+**AG-2**: Các file trong `docs/` không phải review/decision log **không** phải nguồn chuẩn. Chỉ 4 tài liệu trên là nguồn chuẩn.
+
+---
+
+## 3. Cấm (hard bans)
+
+| ID | Cấm |
+|---|---|
+| **AG-3** | **Không tạo file Markdown review/phân tích** sau khi đọc code/tài liệu. Chỉ tạo file `.md` khi user yêu cầu rõ ràng. |
+| **AG-4** | Không tự chốt khi contract mơ hồ hoặc thiếu thông tin — **phải hỏi user** (xem §7). |
+| **AG-5** | Không train model từ đầu (pretrain). Chỉ dùng pretrained + distill. |
+| **AG-6** | Không đưa chain-of-thought / chuỗi suy nghĩ vào output của model hay target train. |
+| **AG-7** | Không đặt `status: validated` cho skill. Agent chỉ được tạo `draft`; user/CI nâng cấp. |
+| **AG-8** | Không tạo `resource` mới khi làm skill; thiếu capability ⇒ báo `missing_capabilities`. |
+| **AG-9** | Không dùng đường dẫn tuyệt đối của máy (`C:\`, `/`, `~`, `%VAR%`) trong skill, resource, config hay ví dụ. |
+| **AG-10** | Không dùng `BLOCKED` cho lỗi model/contract. Lỗi model ⇒ `FAILED`. |
+| **AG-11** | Không đổi tên field của contract chỉ trong prompt; phải sửa schema + bump version. |
+| **AG-12** | Không dùng held-out test để chọn prompt/LR/checkpoint. |
+| **AG-13** | Không hardcode model, hardware, context size hay KV quant; phải qua `hardware_probe` + profile. |
+| **AG-14** | Không ghi state ngoài `commit(task_id, event)`; không cho model ghi DB. |
+| **AG-15** | Không để model sinh offset ký tự; model trả `{ref, quote}`, Harness resolve. |
+| **AG-16** | Không coi confirmation là cấp quyền; token không nới `permission_scope`. |
+| **AG-17** | Không xoá file, không `git reset`, không sửa ngoài phạm vi task khi chưa hỏi user. |
+| **AG-18** | Không sửa `.agent/contract.md`. |
+
+---
+
+## 4. Bắt buộc (hard requirements)
+
+| ID | Luật |
+|---|---|
+| **AG-19** | Turn chỉ được gắn vào task khi có **explicit target**; thiếu ⇒ hỏi, không đoán "task gần nhất". |
+| **AG-20** | Mọi side effect phải có **dispatch intent** trước khi gửi và **verification** sau khi nhận. |
+| **AG-21** | Mọi tuyên bố hoàn tất phải có **evidence** trỏ observation nằm trong snapshot. |
+| **AG-22** | Call có `effect ≠ read` **bắt buộc** khai `skill_id`; allowlist của skill phải được kiểm. |
+| **AG-23** | Mỗi request root ghi **cả** `model_version` và `registry_version`; không đổi giữa một inference. |
+| **AG-24** | Mọi thay đổi contract phải: bump version + cập nhật schema/fixture + cập nhật test tương ứng. |
+| **AG-25** | Test ID phải xanh trước khi tuyên bố hoàn thành: `T01–T29` (Harness), `ST01–ST17` (skill). |
+| **AG-26** | Dữ liệu train phải do **user review** (`review.status = ACCEPTED`). Agent không tự duyệt nhãn. |
+| **AG-27** | Skill mới phải theo form `SKILL.md`, đúng namespace (`system.`/`ops.`/`research.`/`skill_created`), đúng 3 cấp. |
+| **AG-28** | Một skill chỉ một bản chất tác động: **read-only** hoặc **write/external**; cần cả hai ⇒ tách 2 skill. |
+| **AG-29** | `distill/` là package standalone: chỉ import `evaluation/` + `contracts/`; chỉ ghi vào `model/checkpoints/`, `model/manifests/`, `data/datasets/`. |
+| **AG-30** | Checkpoint lưu ở `model/checkpoints/<run_id>/`; export ở `model/exports/<run_id>/`; **không** commit hai loại này. |
+| **AG-31** | Trả lời và viết tài liệu bằng **tiếng Việt**; identifier trong code/schema bằng tiếng Anh. |
+
+---
+
+## 5. Quy trình khi sửa contract
+
+1. Đọc tài liệu sở hữu (§2) và tìm mọi chỗ tham chiếu tới field đó.
+2. Sửa **tối thiểu**, không viết lại cả mục nếu không cần.
+3. Bump version đúng cấp (patch/minor/major theo tài liệu).
+4. Cập nhật **tất cả** tài liệu bị ảnh hưởng trong cùng lần sửa (không để lệch).
+5. Cập nhật test ID / fixture tương ứng.
+6. Báo user: danh sách thay đổi + chỗ đã sửa + điểm nào cần xác nhận.
+
+**AG-32**: Không tuyên bố "đã hoàn thiện" khi còn tham chiếu cũ chưa sửa.
+
+---
+
+## 6. Checklist kết thúc mỗi task
+
+- [ ] Đã đọc đủ file theo §1.
+- [ ] Không vi phạm AG-3…AG-18.
+- [ ] Mọi thay đổi contract đã bump version + cập nhật test.
+- [ ] Không còn tham chiếu cũ (tên field, đường dẫn, version).
+- [ ] Không tạo file ngoài phạm vi user yêu cầu.
+- [ ] Đã nêu rõ điểm nào cần user xác nhận.
+- [ ] Trả lời bằng tiếng Việt, có trích dẫn file/dòng khi khẳng định.
+
+---
+
+## 7. Phải dừng và hỏi user khi
+
+| Tình huống | Vì sao |
+|---|---|
+| Contract thiếu field/không diễn đạt được yêu cầu | AG-4; tự chế field sẽ tạo xung đột |
+| Hai tài liệu nguồn chuẩn nói khác nhau | Không tự chọn bên thắng ngoài §2 |
+| Cần tạo resource/capability mới | AG-8; ảnh hưởng quyền |
+| Cần đặt `validated` hoặc đổi namespace | AG-7, AG-27 |
+| Cần xoá/đổi tên file, đổi cấu trúc thư mục | AG-17 |
+| Yêu cầu mâu thuẫn với quyết định đã chốt (§8) | Phải xác nhận lại, có thể user đổi ý |
+
+---
+
+## 8. Quyết định đã chốt (không mở lại)
+
+| ID | Quyết định |
+|---|---|
+| D10 | Inference trên GPU; hardware đích RTX 4060 Laptop 8 GB + 32 GB RAM; có `hardware_probe` chọn profile |
+| D11 | Harness được tự commit `COMPLETED` khi đủ AC1–AC5 (HARNESS §17) |
+| D12 | Skill gốc thuộc MVP; skill tự học không thuộc MVP |
+| D13 | **User** review dữ liệu; agent không tự duyệt |
+| D14 | **Không pretrain từ đầu**; dùng pretrained rồi distill |
+| D15 | Student mục tiêu 3–4B; distill là hướng chính |
+| — | Tách `model_version` và `registry_version` (HARNESS §3.5) |
+| — | Research **chỉ read-only**; `ops.` full control ⇒ tách skill theo bản chất (S19/S20) |
+| — | Quota research là **giới hạn con** của `tool_calls` |
+| — | Resource manifest là `resource.json`; đường dẫn luôn tương đối dự án |
+| — | `distill/` standalone; checkpoint ở `model/checkpoints/` |
+
+---
+
+## 9. Ghi chú về quy tắc cũ
+
+`.agent/RulesForDeeepseek.md` có một dòng: *"không tạo tài liệu Markdown sau khi review code/tài liệu"*. File này giữ nguyên tinh thần đó và làm rõ phạm vi ở **AG-3**: cấm file review/phân tích tự phát; **được** tạo file khi user yêu cầu rõ (ví dụ `SKILL.md`, `contract.md`, schema JSON).
