@@ -1,11 +1,11 @@
 # SKILL.md — Kiến trúc và chuẩn skill của AI Voice Local
 
-Phiên bản: **2.2 — CHỐT** (đã xử lý mục 15 và các chốt bổ sung 10/12; chưa build skill thực tế).
+Phiên bản: **3.1 — ĐẶC TẢ CHUYỂN TIẾP** (skill_created hoãn thực thi; skill_id bằng tên chuẩn skill).
 Ngày: 10/12/2026.
 Trạng thái: **global source of truth cho skill của dự án.** [HARNESS.md](docs/HARNESS.md) tham chiếu tài liệu này và không định nghĩa lại skill.
 Thay đổi so với v1.0: skill được **chia theo namespace**; thêm nhóm `research`; thêm skill bắt buộc `skill_created`.
 Thay đổi so với v2.0: resource manifest là **`resource.json`**; `allowed_resources` phải kèm **đường dẫn tương đối dự án**; research **cache nội dung web**; các mục treo ở §10.5 đã chốt.
-Thay đổi v2.2: thêm **S19** (một skill một bản chất tác động) và **S20** (`skill_id` buộc cho call ghi); research quota là sub-limit của `tool_calls`; tách `registry_version` khỏi `model_version`; `distill/` standalone, checkpoint ở `model/checkpoints/`.
+Thay đổi v2.2: thêm **S19** (một skill một bản chất tác động) và **S20** (`skill_id` buộc cho call ghi); research quota là sub-limit của `tool_calls`; tách `registry_version` khỏi `model_version`; Checkpoint ở `model/checkpoints/`. Quyết định mới thay yêu cầu standalone: `distill/` hỗ trợ dữ liệu/điều phối, được gọi model code; model sở hữu train và export.
 
 **Nguyên tắc chỉ đạo**
 1. Mỗi skill là **một file Markdown** (`skills/<skill_id>/SKILL.md`) chứa **flow** và **resource được phép dùng**.
@@ -19,7 +19,7 @@ Thay đổi v2.2: thêm **S19** (một skill một bản chất tác động) v�
 | Tài liệu | Sở hữu | Không sở hữu |
 |---|---|---|
 | **SKILL.md** (tài liệu này) | Namespace, định dạng skill, vòng đời, resource layer, compile, danh mục skill bắt buộc, `skill_created` | Contract với model, state machine, khoá, quyền của Harness |
-| [HARNESS.md](docs/HARNESS.md) | `root-step/1.1`, `root-decision/1.1`, event, revision, scheduler, quyền, recovery | Nội dung flow của skill |
+| [HARNESS.md](docs/HARNESS.md) | `root-step/2.0`, `root-decision/2.0`, event, revision, scheduler, quyền, recovery | Nội dung flow của skill |
 | `skills/<skill_id>/SKILL.md` | Flow + biến + allowed resources + completion checks của một skill | Quy tắc chung |
 | `resources/<resource_id>/` | Code thực thi (`action`), adapter dữ liệu (`data`), model con (`model`) | Quyết định khi nào dùng |
 
@@ -49,7 +49,7 @@ Thay đổi v2.2: thêm **S19** (một skill một bản chất tác động) v�
 | **NS5** | `research.*` **chỉ** được dùng resource `effect = read`. Không được ghi, không được đăng bài, không được submit form. |
 | **NS6** | `ops.*` không được tự tạo nội dung mới rồi gửi ra ngoài; chỉ thao tác trên app/web đã có. |
 | **NS7** | `system.*` không được truy cập internet. Nếu cần dữ liệu ngoài ⇒ dùng `research.*`. |
-| **NS8** | `skill_created` là skill **duy nhất** được ghi file trong `skills/`; không skill nào khác được tạo/sửa skill. |
+| **NS8** | Hiện tại không skill runtime nào được tạo/sửa skills/. skill_created chỉ draft thông tin. Định hướng sau này: chỉ skill_created được ghi skills/ sau khi version, quyền và test được duyệt; không cấp quyền từ draft. |
 
 ### 2.3. Vì sao chia như vậy
 
@@ -67,7 +67,7 @@ Thay đổi v2.2: thêm **S19** (một skill một bản chất tác động) v�
 flowchart LR
     A["skills/&lt;skill_id&gt;/SKILL.md<br/>người viết hoặc skill_created"] -->|"compile (CI)"| B["skill.compiled.json<br/>artifact, không commit"]
     C["resources/&lt;id&gt;/<br/>code thực thi"] -->|"resolve provides"| B
-    B -->|"projection"| D["root-step/1.1 .skills[]"]
+    B -->|"projection"| D["root-step/2.0 .skills[]"]
     B -->|"enforcement"| E["allowlist + permission"]
     C -->|"executor_binding"| F["capability/1.0"]
     F --> D
@@ -96,8 +96,8 @@ skills/
   ops.web.open_url/SKILL.md
   research.web.search/SKILL.md
   research.web.read/SKILL.md
-  research.ask_user/SKILL.md      ← advisory (không có bước capability)
-  skill_created/SKILL.md          ← meta, bắt buộc
+  research.user.ask/SKILL.md      ← advisory (không có bước capability)
+  skill_created/SKILL.md          ← meta draft thông tin, không compile/không bắt buộc bootstrap
 resources/                        ← THƯ MỤC DÙNG CHUNG, chứa MỌI resource được phép
   # system
   audio.device/  audio.level/  system.state/
@@ -178,7 +178,7 @@ Cột cố định, đúng thứ tự:
 - **Không có** bảng `## Flow`; `allowed_resources` rỗng; `completion_checks` rỗng.
 - Dùng để **hướng dẫn model tạo một quyết định** (ask_user / finish / blocked) cho đúng form.
 - Không bao giờ dispatch, không có allowlist, không tiêu tool budget.
-- **BẮT BUỘC**: `research.ask_user` là advisory — vì "hỏi user" là `decision.ask_user` của HARNESS, **không phải capability** (xem §10.2).
+- **BẮT BUỘC**: `research.user.ask` là advisory — vì "hỏi user" là `decision.ask_user` của HARNESS, **không phải capability** (xem §10.2).
 
 ### 5.5. Ví dụ đầy đủ (`system.audio.set_volume`)
 
@@ -369,7 +369,7 @@ allowed_resources[] → provides → allowed_capabilities[]
 ## 8. Pipeline compile và kích hoạt
 
 ```
-1 discover → 2 parse (front-matter + bảng Flow) → 3 validate S1–S18 + NS1–NS8
+1 discover → 2 parse (front-matter + bảng Flow) → 3 validate S1–S20 + NS1–NS8
 → 4 resolve resources → 5 compile skill.compiled.json → 6 hash vào registry snapshot
 → 7 project skills[] → 8 enforce allowlist
 ```
@@ -383,7 +383,7 @@ allowed_resources[] → provides → allowed_capabilities[]
 | 3 | Harness kiểm `skill_id` ∈ snapshot; bật allowlist của skill |
 | 4 | Call ngoài `allowed_capabilities` ⇒ `resource_not_allowed` |
 
-MẶC ĐỊNH MVP: `policy.skill_enforcement = advisory` 2 tuần đầu → `strict`.
+MẶC ĐỊNH: `policy.skill_enforcement = strict`. Advisory chỉ dùng sandbox/shadow không thực thi side effect thật; không có ngoại lệ theo thời gian.
 
 ---
 
@@ -412,17 +412,17 @@ MẶC ĐỊNH MVP: `policy.skill_enforcement = advisory` 2 tuần đầu → `st
 |---|---|---|---|---|
 | `research.web.search` | executable | cần tìm nguồn cho câu hỏi | `web.search` | read |
 | `research.web.read` | executable | đã có URL cần đọc | `web.fetch` | read |
-| `research.ask_user` | **advisory** | không đọc được hoặc thiếu lựa chọn chủ quan | — | — |
+| `research.user.ask` | **advisory** | không đọc được hoặc thiếu lựa chọn chủ quan | — | — |
 
 ### 9.4. Meta
 
 | `skill_id` | kind | Vai trò |
 |---|---|---|
-| `skill_created` | executable | Tạo/validate skill mới theo đúng form của tài liệu này (đặc tả ở §11) |
+| `skill_created` | draft thông tin, chưa executable | Định hướng tự tạo skill cho phiên bản sau (§11); không thuộc runtime MVP |
 
 **BẮT BUỘC**
-- `system.state.report` và `skill_created` **luôn** phải tồn tại và `validated`; thiếu ⇒ Harness không khởi động (`skill_invalid`).
-- Mỗi skill bắt buộc phải có ≥5 episode `ACCEPTED` trong corpus distill ([RoadToDistillation.md](docs/RoadToDistillation.md) §4.3).
+- `system.state.report` phải tồn tại và validated trước khởi động. `skill_created` draft thông tin được miễn bootstrap và không executable.
+- Mỗi skill đang trong phạm vi runtime bắt buộc phải có ≥5 episode `ACCEPTED` trong corpus distill; skill_created được hoãn, không tính coverage hiện tại ([RoadToDistillation.md](docs/RoadToDistillation.md) §4.3).
 - Mỗi file `skills/<id>/SKILL.md` **BẮT BUỘC** liệt kê `allowed_resources` dạng `{id, path}` với path tương đối dự án (§6.3 P1–P5); bảng dưới chỉ là danh mục tóm tắt.
 
 ---
@@ -437,13 +437,13 @@ MẶC ĐỊNH MVP: `policy.skill_enforcement = advisory` 2 tuần đầu → `st
 |---|---|
 | `research.web.search` | Tìm nguồn; MẶC ĐỊNH fetch trang kết quả của search engine đã cấu hình, trích link + snippet |
 | `research.web.read` | Fetch URL, trích nội dung chính, trả `{text, title, url, fetched_at}` |
-| `research.ask_user` | Advisory: hướng dẫn model tạo `decision.ask_user` đúng form (purpose, missing_fields, choices, có label task) |
+| `research.user.ask` | Advisory: hướng dẫn model tạo `decision.ask_user` đúng form (purpose, missing_fields, choices, có label task) |
 
 ### 10.2. Vì sao "hỏi user" không phải một capability
 
 `ask_user` là **decision** của model (HARNESS §9.2), không phải tool. Nếu biến nó thành capability, skill sẽ phải **block chờ user** — trái với thiết kế async (câu hỏi có queue, có version, có thể bị superseded).
 
-Cách đúng: khi research không đủ thông tin, step có `on_failure: ask_user` → Harness dừng skill, chuyển WAITING_USER; model phát `decision.ask_user`; `research.ask_user` (advisory) giúp câu hỏi đúng form.
+Cách đúng: khi research không đủ thông tin, step có `on_failure: ask_user` → Harness dừng skill, chuyển WAITING_USER; model phát `decision.ask_user`; `research.user.ask` (advisory) giúp câu hỏi đúng form.
 
 ### 10.3. Luồng research điển hình
 
@@ -471,7 +471,7 @@ thiếu fact → research.web.search (nếu bật) → research.web.read (1–3 
 
 | ID | Quyết định | Chi tiết triển khai |
 |---|---|---|
-| **R1** | **Không dùng API search** trong MVP — fetch trang kết quả | Parse fail ⇒ `tool_failed`, không bịa link. `resource.json` của `web.search` cho phép khai `search_endpoint` để đổi nguồn/API sau này mà không sửa skill |
+| **R1** | **Không dùng API search** trong MVP — fetch trang kết quả | Parse fail ⇒ `tool_failed`, không bịa link. Vị trí/schema cấu hình search endpoint chưa chốt; không thêm `search_endpoint` vào manifest đóng trước khi duyệt schema/version |
 | **R2** | **Có cache nội dung web** | `ttl_s = 86400`, `max_bytes = 20 MB`, `dir = data/cache/web/`; key = `sha256(url)`; hit cache phải ghi `from_cache: true` (RS7) |
 | **R3** | Ưu tiên tiếng Việt, fallback tiếng Anh | `policy.research_lang = vi_then_en` (MẶC ĐỊNH); thuật ngữ kỹ thuật được giữ nguyên tiếng Anh |
 | **R4** | Tự search chỉ khi đủ điều kiện | `external_search_enabled = true` **và** fact không có trong máy **và** không phải thông tin chủ quan. Sở thích/lựa chọn của user ⇒ **luôn hỏi**, không search |
@@ -480,21 +480,25 @@ thiếu fact → research.web.search (nếu bật) → research.web.read (1–3 
 
 ---
 
-## 11. `skill_created` — đặc tả bắt buộc
+## 11. `skill_created` — draft thông tin, hoãn thực thi
 
-> Skill để **agent (hoặc agent khác) hiểu form và tạo skill phù hợp**. Đây là skill duy nhất được ghi vào `skills/`.
+> Quyết định mới của Sadowiz: mục này chỉ mô tả định hướng. Chức năng agent dự án tự tạo skill sẽ được cập nhật ở phiên bản sau. Không compile/dispatch draft này, không yêu cầu validated và không dùng nó làm bootstrap gate.
 
 ### 11.1. Mục tiêu
 
-Cho phép agent tạo skill mới từ hướng dẫn của user, **đúng form**, **đúng namespace**, và **không tự nâng quyền**.
+Định hướng phiên bản sau: tạo skill từ yêu cầu user, đúng form/namespace, không nâng quyền. Trong phiên bản hiện tại, skill được chuẩn bị ngoài runtime bởi người viết hoặc coding agent theo yêu cầu rõ ràng; agent dự án chưa tự tạo skill.
 
-### 11.2. Front-matter
+Tên chuẩn của skill chính là `skill_id` và tên thư mục, ví dụ `system.audio.set_volume`; không sinh UUID hay ID thứ hai. Tên tiêu đề hiển thị tiếng Việt không thay tên chuẩn. Skill `skill_created` giữ tên ngoại lệ theo NS2.
+
+### 11.2. Front-matter lịch sử — chưa được phép compile
+
+**BẢN PHÁC THẢO TƯƠNG LAI, KHÔNG DÙNG BUILD:** §11.2–11.3 không thuộc registry hiện tại. Chưa chốt binding nội dung render và Flow; không coi đây là blocker MVP. Không copy ví dụ này thành skill executable.
 
 ```yaml
 skill_id: skill_created
-version: 1.0.0
+version: 0.1.0
 kind: executable
-status: validated
+status: draft
 allowed_resources:
   - { id: skill.compiler, path: resources/skill.compiler/ }
   - { id: skill.registry, path: resources/skill.registry/ }
@@ -517,13 +521,13 @@ completion_checks:
   - { check_id: c2, kind: output_assert, expr: "compile({skill_id}) == ok" }
   - { check_id: c3, kind: state_assert, expr: "status == draft" }
 failure_modes:
-  - { when: capability_missing, then: ask_user }
+  - { when: capability_missing, then: report_blocked }
   - { when: group_invalid, then: ask_user }
   - { when: compile_failed, then: abort }
 provenance: { author: handwritten, created_at: "2026-12-10", source: product_requirement }
 ```
 
-### 11.3. Flow
+### 11.3. Flow lịch sử — không dùng build
 
 | # | step_id | capability | args | depends_on | on_failure |
 |---|---|---|---|---|---|
@@ -536,7 +540,7 @@ provenance: { author: handwritten, created_at: "2026-12-10", source: product_req
 | 7 | s7 | `skill.fixtures.scaffold` | `skill_id={skill_id}, cases=5` | s6 | `continue` |
 | 8 | s8 | `skill.report` | `skill_id={skill_id}` | s7 | `continue` |
 
-### 11.4. Quy tắc bắt buộc
+### 11.4. Ràng buộc cho phiên bản tự tạo skill sau này
 
 | ID | Luật |
 |---|---|
@@ -544,7 +548,7 @@ provenance: { author: handwritten, created_at: "2026-12-10", source: product_req
 | **SC2** | Không được tạo `resource` mới. Thiếu capability ⇒ `report_blocked` với `missing_capabilities`. |
 | **SC3** | Không được sửa skill khác; mỗi lần chỉ ghi một `skills/<skill_id>/SKILL.md` (+ `fixtures/`). |
 | **SC4** | Không được đổi namespace, không tạo nhóm mới ngoài §2. |
-| **SC5** | Phải chạy compile + S1–S18; fail ⇒ báo lỗi cụ thể, không ghi đè skill đã tồn tại. |
+| **SC5** | Phải chạy compile + S1–S20; fail ⇒ báo lỗi cụ thể, không ghi đè skill đã tồn tại. |
 | **SC6** | Phải sinh `provenance.author = skill_created` và `provenance.source = user_instruction`. |
 | **SC7** | Không được nới `allowed_resources` quá `required_capabilities` mà user nêu. |
 | **SC8** | Mọi skill do `skill_created` tạo phải xuất hiện trong báo cáo review (id, nhóm, capability, status). |
@@ -553,14 +557,24 @@ provenance: { author: handwritten, created_at: "2026-12-10", source: product_req
 
 Agent khác muốn tạo skill **BẮT BUỘC** theo trình tự:
 
-1. Đọc `SKILL.md` (tài liệu này) — đặc biệt §2 (namespace), §5 (front-matter + Flow), §7 (S1–S18).
+1. Đọc `SKILL.md` (tài liệu này) — đặc biệt §2 (namespace), §5 (front-matter + Flow), §7 (S1–S20).
 2. Chọn `skill_id` đúng namespace, đúng 3 cấp.
 3. Xác định capability cần dùng → kiểm đã có resource `active` cung cấp chưa.
 4. Sinh file theo §5.5, `status: draft`, `provenance.author` = tên agent.
 5. Chạy compile; nếu fail, sửa theo lỗi, không bỏ qua rule.
-6. Báo lại: `skill_id`, nhóm, danh sách capability, checklist S1–S18, và đề nghị user review.
+6. Báo lại: `skill_id`, nhóm, danh sách capability, checklist S1–S20, và đề nghị user review.
 
 **BẮT BUỘC**: agent khác **không** được đặt `validated`, **không** được tạo resource, **không** được sửa `SKILL.md` của dự án.
+
+---
+
+### 11.6. Phạm vi hiện tại và điều kiện mở phiên bản sau
+
+- Hiện tại: skill_created chỉ là draft thông tin; không vào snapshot, không dispatch, không chặn Harness khởi động.
+- skill_id bằng tên chuẩn của skill và tên thư mục; không cần một cơ chế cấp ID khác.
+- Giữ S19/ST16 cho skill executable: bước đọc chuẩn bị phải tách khỏi Flow ghi; verification nội bộ executor không phải bước capability read trong Flow.
+- Binding dữ liệu render, danh sách capability và Flow tự tạo skill sẽ chốt ở phiên bản sau, không tự thêm resource/capability ở lượt này.
+- Khi mở tính năng: cập nhật version, schema/fixture/test, quyền ghi, review và bootstrap trước khi kích hoạt. Draft không tự được nâng validated.
 
 ---
 
@@ -586,7 +600,7 @@ Agent khác muốn tạo skill **BẮT BUỘC** theo trình tự:
 4. Resource cần dùng đã `active`; nếu chưa ⇒ không tạo skill (báo thiếu).
 5. Flow đúng cột, biến khai báo đủ.
 6. `completion_checks` dùng capability `read`.
-7. Compile pass S1–S18 + NS1–NS8 + P1–P5.
+7. Compile pass S1–S20 + NS1–NS8 + P1–P5.
 8. ≥5 scenario trong `fixtures/`, gồm ≥1 ca lỗi.
 9. Sandbox pass ⇒ mới `validated`.
 
@@ -606,8 +620,8 @@ Agent khác muốn tạo skill **BẮT BUỘC** theo trình tự:
 | ST08 | Skill active + call ngoài allowlist ⇒ `resource_not_allowed` (strict) |
 | ST09 | `research.*` gọi capability `write` ⇒ fail (S16/NS5) |
 | ST10 | `advisory` có Flow ⇒ fail (S15) |
-| ST11 | `skill_created` cố đặt `validated` ⇒ bị chặn (SC1) |
-| ST12 | `skill_created` tạo skill thiếu capability ⇒ `report_blocked`, không ghi file (SC2) |
+| ST11 | Hiện tại: skill_created draft không vào snapshot/dispatch. Khi mở tính năng tự tạo: bổ sung test cấm tự đặt validated (SC1) |
+| ST12 | Hiện tại: draft/absent skill_created không chặn bootstrap. Test thiếu capability ⇒ report_blocked, không ghi file (SC2) dành cho phiên bản tự tạo skill sau |
 | ST13 | `deprecated` không vào snapshot mới; task cũ vẫn hoàn tất |
 | ST14 | Đường dẫn tuyệt đối (`C:\`, `/`, `~`, `%VAR%`) trong SKILL.md/resource.json ⇒ fail (P2, S17) |
 | ST15 | `allowed_resources[].path` lệch `resource.json.path` ⇒ fail (P3, S18) |
@@ -631,7 +645,7 @@ Agent khác muốn tạo skill **BẮT BUỘC** theo trình tự:
 ### 15.1. Các mục treo đã đóng
 
 - `resources/INDEX.md`: **không cần**. Danh mục suy ra từ các `resource.json` lúc build (sinh `resources.index.json`, không commit).
-- `skills/_template/SKILL.md`: **cần** — `skill_created` render từ template (flow step s4).
+- `skills/_template/SKILL.md`: mẫu cho người viết/coding agent; runtime skill_created dùng template chỉ khi tính năng được mở ở phiên bản sau.
 
 ### 15.2. Chốt bổ sung (10/12/2026)
 
@@ -654,12 +668,14 @@ Agent khác muốn tạo skill **BẮT BUỘC** theo trình tự:
 | Model | `model_version` | weights + tokenizer/template + contract version | run manifest |
 | Registry | `registry_version` | hash(capability + skill compiled + resource) | registry snapshot |
 | Capability | `capability/1.0` | HARNESS §10 | registry |
-| Root input | `root-step/1.1` | HARNESS §8 | — |
-| Root output | `root-decision/1.1` | HARNESS §9 | — |
-| Router | `router/1.0` | HARNESS §6 | — |
-| Question | `question/1.0` | HARNESS §7 | — |
+| Root input | `root-step/2.0` | HARNESS §8 | — |
+| Root output | `root-decision/2.0` | HARNESS §9 | — |
+| Router | `router/2.0` | HARNESS §6 | — |
+| Question | `question/2.0` | HARNESS §7 | — |
 | Event | `event/1.0` | HARNESS §4 | journal |
-| Dataset | `root-sft/1.1` | RoadToDistillation §9 | JSONL |
+| Request metadata | `root-request/1.0` | HARNESS §3.6 | record ngoài prompt |
+| Turn segmentation | `turn-segments/1.0` | HARNESS §6.4 | intake record |
+| Dataset | `root-sft/2.0` | RoadToDistillation §9 | JSONL |
 
 ### 16.1. Kiểm soát thay đổi
 

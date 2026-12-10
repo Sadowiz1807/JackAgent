@@ -20,11 +20,11 @@
 |---|---|---|
 | `.agent/contract.md` | Hành vi agent | Hành vi |
 | `docs/ARCHITETURE.md` | Khái niệm, phân tầng, cấu trúc dự án | Khái niệm |
-| `docs/HARNESS.md` | Contract `root-step/1.1`, `root-decision/1.1`, `router/1.0`, `question/1.0`, `event/1.0`, `capability/1.0`, revision, quyền, scheduler, recovery | Contract và hành vi Harness |
+| `docs/HARNESS.md` | Contract `root-step/2.0`, `root-decision/2.0`, `router/2.0`, `question/2.0`, `event/1.0`, `capability/1.0`, revision, quyền, scheduler, recovery | Contract và hành vi Harness |
 | `SKILL.md` | Namespace skill, `SKILL.md`, `resource.json`, compile, `skill_created` | Skill và resource |
-| `docs/RoadToDistillation.md` | Distill, dataset `root-sft/1.1`, QLoRA, cổng đánh giá | Dữ liệu và quy trình model |
+| `docs/RoadToDistillation.md` | Distill, dataset `root-sft/2.0`, QLoRA, cổng đánh giá | Dữ liệu và quy trình model |
 
-**AG-2**: Các file trong `docs/` không phải review/decision log **không** phải nguồn chuẩn. Chỉ 4 tài liệu trên là nguồn chuẩn.
+**AG-2**: Bốn tài liệu thiết kế nguồn chuẩn là `docs/ARCHITETURE.md`, `docs/HARNESS.md`, `SKILL.md` và `docs/RoadToDistillation.md`; file này sở hữu hành vi agent. Review, kế hoạch và decision log không thay thế nguồn chuẩn, không đặt trong `docs/`.
 
 ---
 
@@ -47,7 +47,7 @@
 | **AG-15** | Không để model sinh offset ký tự; model trả `{ref, quote}`, Harness resolve. |
 | **AG-16** | Không coi confirmation là cấp quyền; token không nới `permission_scope`. |
 | **AG-17** | Không xoá file, không `git reset`, không sửa ngoài phạm vi task khi chưa hỏi user. |
-| **AG-18** | Không sửa `.agent/contract.md`. |
+| **AG-18** | Chỉ sửa `.agent/contract.md` khi user cho phép rõ ràng; không coi việc duyệt chung kế hoạch là cấp quyền sửa file này. |
 
 ---
 
@@ -61,11 +61,11 @@
 | **AG-22** | Call có `effect ≠ read` **bắt buộc** khai `skill_id`; allowlist của skill phải được kiểm. |
 | **AG-23** | Mỗi request root ghi **cả** `model_version` và `registry_version`; không đổi giữa một inference. |
 | **AG-24** | Mọi thay đổi contract phải: bump version + cập nhật schema/fixture + cập nhật test tương ứng. |
-| **AG-25** | Test ID phải xanh trước khi tuyên bố hoàn thành: `T01–T29` (Harness), `ST01–ST17` (skill). |
-| **AG-26** | Dữ liệu train phải do **user review** (`review.status = ACCEPTED`). Agent không tự duyệt nhãn. |
-| **AG-27** | Skill mới phải theo form `SKILL.md`, đúng namespace (`system.`/`ops.`/`research.`/`skill_created`), đúng 3 cấp. |
+| **AG-25** | Trước khi tuyên bố hệ thống hoàn tất, phải chạy xanh toàn bộ test Harness và skill trong nguồn chuẩn (tối thiểu T01–T29, ST01–ST17 và các test bổ sung). Task chỉ sửa tài liệu phải báo riêng kiểm tra tài liệu đã chạy và test thực thi chưa có/chưa chạy; không suy diễn sửa prose là test pass. |
+| **AG-26** | MVP user accept/reject từng sample; lưu reviewer và reviewed_at, chỉ ACCEPTED vào train. Batch chỉ hiển thị/điều hướng, không accept hàng loạt hoặc tự duyệt mẫu chưa xem. |
+| **AG-27** | skill_id chính là tên chuẩn skill và tên thư mục, không cấp ID riêng. Theo form SKILL.md và namespace, đúng 3 cấp; skill_created là ngoại lệ 1 cấp, hiện chỉ draft thông tin. |
 | **AG-28** | Một skill chỉ một bản chất tác động: **read-only** hoặc **write/external**; cần cả hai ⇒ tách 2 skill. |
-| **AG-29** | `distill/` là package standalone: chỉ import `evaluation/` + `contracts/`; chỉ ghi vào `model/checkpoints/`, `model/manifests/`, `data/datasets/`. |
+| **AG-29** | `distill/` là thư mục hỗ trợ distillation, không bắt buộc standalone; được gọi/import `model/root/train.py`, public API `evaluation/` và `contracts/`. Model sở hữu vòng train, checkpoint và export; distill hỗ trợ dữ liệu và điều phối, không có vòng train thứ hai. Dataset ở `data/datasets/`; model ghi checkpoint/export/manifest trong `model/` theo AG-30. |
 | **AG-30** | Checkpoint lưu ở `model/checkpoints/<run_id>/`; export ở `model/exports/<run_id>/`; **không** commit hai loại này. |
 | **AG-31** | Trả lời và viết tài liệu bằng **tiếng Việt**; identifier trong code/schema bằng tiếng Anh. |
 
@@ -75,7 +75,7 @@
 
 1. Đọc tài liệu sở hữu (§2) và tìm mọi chỗ tham chiếu tới field đó.
 2. Sửa **tối thiểu**, không viết lại cả mục nếu không cần.
-3. Bump version đúng cấp (patch/minor/major theo tài liệu).
+3. Bump version đúng cấp (patch/minor/major theo tài liệu). Nếu mới duyệt hướng thiết kế nhưng chưa chốt field/schema, ghi rõ bản đặc tả chuyển tiếp và blocker; không tự đặt contract mới là đã freeze.
 4. Cập nhật **tất cả** tài liệu bị ảnh hưởng trong cùng lần sửa (không để lệch).
 5. Cập nhật test ID / fixture tương ứng.
 6. Báo user: danh sách thay đổi + chỗ đã sửa + điểm nào cần xác nhận.
@@ -115,15 +115,15 @@
 |---|---|
 | D10 | Inference trên GPU; hardware đích RTX 4060 Laptop 8 GB + 32 GB RAM; có `hardware_probe` chọn profile |
 | D11 | Harness được tự commit `COMPLETED` khi đủ AC1–AC5 (HARNESS §17) |
-| D12 | Skill gốc thuộc MVP; skill tự học không thuộc MVP |
-| D13 | **User** review dữ liệu; agent không tự duyệt |
+| D12 | Skill gốc thuộc MVP; skill tự học không thuộc MVP. skill_created hiện là draft thông tin, không executable và không chặn bootstrap; tự tạo skill hoãn sang phiên bản sau. |
+| D13 | User review từng sample trong MVP; agent không tự duyệt, audit lô không thay acceptance từng sample |
 | D14 | **Không pretrain từ đầu**; dùng pretrained rồi distill |
 | D15 | Student mục tiêu 3–4B; distill là hướng chính |
 | — | Tách `model_version` và `registry_version` (HARNESS §3.5) |
 | — | Research **chỉ read-only**; `ops.` full control ⇒ tách skill theo bản chất (S19/S20) |
 | — | Quota research là **giới hạn con** của `tool_calls` |
 | — | Resource manifest là `resource.json`; đường dẫn luôn tương đối dự án |
-| — | `distill/` standalone; checkpoint ở `model/checkpoints/` |
+| — | `distill/` hỗ trợ dữ liệu/điều phối và được gọi model code; model sở hữu train/checkpoint/export. Checkpoint ở `model/checkpoints/`, export ở `model/exports/`. Đây là quyết định D04 đã được Sadowiz xác nhận lại. |
 
 ---
 

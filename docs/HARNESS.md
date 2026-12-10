@@ -1,10 +1,11 @@
 # HARNESS.md — Harness của AI Voice Local
 
-Phiên bản: **1.2 — CHỐT**. Ngày: 10/12/2026.
+Phiên bản tài liệu: **1.4 — A–G ĐÃ DUYỆT, CHƯA KIỂM CHỨNG THỰC THI**. Ngày: 10/12/2026.
+Các quyết định sau review đã được duyệt; chưa contract freeze. Confirmation đã chuyển đặc tả sang root-decision/2.0, question/2.0 và policy/2.0; dataset đích là root-sft/2.0. Root input và router đã lên 2.0 theo A–G; metadata root-request/1.0 và turn-segments/1.0 được định nghĩa riêng (§3.4). A–G đã chốt; §23 phân biệt đặc tả đã đồng bộ với schema/fixture/test chưa triển khai.
 Trạng thái: source of truth cho Harness. Thay thế phần mô tả Harness rải rác trong [ARCHITETURE.md](ARCHITETURE.md); nếu có xung đột **về contract hoặc hành vi Harness**, tài liệu này thắng. Về khái niệm/phân tầng, ARCHITETURE.md thắng.
 Thay đổi v1.1: skill map sang `SKILL.md` (namespace, `kind`, advisory); `policy` thêm trường research; resource manifest là `resource.json`; mọi đường dẫn tương đối gốc dự án.
 Thay đổi v1.2: tách `model_version`/`registry_version` (§3.5); V21 buộc `skill_id` cho call `effect ≠ read`; research quota là sub-limit của `tool_calls`; thêm T27–T29 và mã lỗi `skill_required`, `registry_version_mismatch`.
-Liên quan: [SKILL.md](../SKILL.md) (nguồn chuẩn của skill), [RoadToDistillation.md](RoadToDistillation.md) (model quyết định), [DECISION-LOG-v1.1.md](DECISION-LOG-v1.1.md) (D10–D15).
+Liên quan: [SKILL.md](../SKILL.md) (nguồn chuẩn của skill), [RoadToDistillation.md](RoadToDistillation.md) (model quyết định). Quyết định D10–D15 được ghi trực tiếp trong `.agent/contract.md`; không phụ thuộc decision log chưa có trong repo.
 
 Quy ước: **BẮT BUỘC** = invariant, có test. **MẶC ĐỊNH** = đổi được qua config, phải ghi vào run manifest. **CHƯA CHỐT** = không được trình bày như quyết định.
 Mọi contract trong tài liệu này là **đóng**: field không khai báo bị từ chối. Đổi tên/ý nghĩa field = bump major version.
@@ -124,11 +125,11 @@ flowchart TD
 | `serialize_canonical()` | Hash, so sánh, lưu trữ | Key sort theo code point, không whitespace, UTF-8 |
 | `serialize_prompt()` | Prompt cho model | **Thứ tự field cố định** theo §8.2 (không sort) |
 
-**BẮT BUỘC**: `snapshot_id` = `"snap_" + sha256(serialize_canonical(input))[:12]`. `serialize_prompt()` phải ổn định giữa các step của cùng task để prefix cache hit; validator vẫn order-agnostic.
+**BẮT BUỘC**: `snapshot_id` = `"snap_" + sha256(serialize_canonical(input_without_snapshot_id))[:12]`; bỏ đúng field top-level `snapshot_id` trước khi hash, giữ mọi field còn lại. Verify dùng cùng phép loại field. `serialize_prompt()` phải ổn định giữa các step của cùng task để prefix cache hit; validator vẫn order-agnostic.
 
 ### 3.4. Version stamp
 
-`schema_version` của từng contract: `event/1.0`, `router/1.0`, `question/1.0`, `root-step/1.1`, `root-decision/1.1`, `capability/1.0`, `policy/1.0`, `root-sft/1.1` (dataset). Skill **không có** contract version riêng — nguồn chuẩn là `SKILL.md`; artifact compile dùng `skill-compiled/1.0`.
+Phiên bản đặc tả đích: `event/1.0`, `router/2.0`, `question/2.0`, `root-step/2.0`, `root-decision/2.0`, `capability/1.0`, `policy/2.0`, `root-sft/2.0` (dataset), `root-request/1.0`, `turn-segments/1.0`. Major 2 bao gồm proposal confirmation, argument_context, segment binding, latest_message đóng và memory/evidence projection. Input/output version thuộc hai contract riêng; validator đối chiếu từng version với registry, không so tên schema input bằng tên schema output. Đây là version đặc tả, chưa có schema/test implementation. Skill **không có** contract version riêng — nguồn chuẩn là `SKILL.md`; artifact compile dùng `skill-compiled/1.0`.
 
 ### 3.5. `model_version` và `registry_version` (tách biệt)
 
@@ -141,6 +142,12 @@ flowchart TD
 - Mỗi request root ghi **cả hai**; không đổi giữa một inference.
 - `registry_version` **không** nằm trong `model_version` — đổi một `SKILL.md` không được làm đổi "model version".
 - Rollback phải rollback **cặp** đã ghi trong manifest (weights + registry tương ứng), không rollback lẻ.
+
+---
+
+### 3.6. Request metadata (`root-request/1.0`) — ngoài prompt
+
+Record đóng, bất biến, gồm sáu field bắt buộc: `request_id`, `task_id`, `snapshot_id`, `model_version`, `registry_version`, `created_at` (ISO-8601 UTC). Persist trước inference; các ID phải khớp snapshot/request. Không đưa record vào prompt hay tính lại model_version khi registry đổi. Trạng thái request ghi qua event append-only, không UPDATE record gốc. Replay phải có đúng snapshot, weights/template và registry đã pin; thiếu artifact ⇒ không replay giả bằng version hiện tại.
 
 ---
 
@@ -205,10 +212,10 @@ flowchart TD
 | **R1** | `task_revision` ∈ ℕ, bắt đầu `0` khi tạo task, `+1` cho **mỗi event task-affecting**. |
 | **R2** | Event **không** task-affecting (`notification_delivered`, `memory_*` ngoài scope task, `model_version_pinned`) **không** tăng revision. |
 | **R3** | `snapshot_revision` = `task_revision` tại thời điểm dựng snapshot. Snapshot bất biến, có `snapshot_id`. |
-| **R4** | `root-step.task_revision` = `snapshot_revision`. Output **BẮT BUỘC** echo đúng; lệch → `decision_rejected`. |
+| **R4** | root-step.task_revision = snapshot_revision. Output echo đúng request_id/task_id/task_revision; schema_version dùng contract output riêng. Lệch → decision_rejected. |
 | **R5** | Commit bị từ chối (`stale_context`) nếu **bất kỳ** điều kiện: `current.task_revision ≠ input.task_revision`; `resource.revision` đã đổi; `question.version` đã đổi. |
 | **R6** | Mọi thay đổi state **BẮT BUỘC** đi qua `commit(task_id, event)`. Không có API ghi thứ hai. |
-| **R7** | Nhiều request root có thể dùng **cùng** `task_revision` cho các nhánh độc lập của một task. Commit của nhánh này **không** invalidate nhánh kia, trừ khi chạm cùng `resource_key`. Mỗi request có `request_id` riêng. |
+| **R7** | Các request riêng dù thuộc nhánh độc lập vẫn kiểm revision toàn task theo R5. Sau commit task-affecting của request A, request B dùng snapshot cũ bị stale. Chỉ các call trong batch **đã commit** được tiếp tục độc lập theo revalidation. |
 
 **Hệ quả cần nhớ:** một tool result sinh **hai** event (`call_result` + `observation_recorded`) ⇒ revision +2. Đây là lý do ví dụ cũ nhảy 6 → 8.
 
@@ -218,14 +225,15 @@ flowchart TD
 
 ---
 
-## 6. Contract 3 — Router (`router/1.0`)
+## 6. Contract 3 — Router (`router/2.0`)
 
 ### 6.1. Schema
 
 | Field | Kiểu | Bắt buộc | Ghi chú |
 |---|---|---|---|
-| `schema_version` | string | ✅ | `"router/1.0"` |
+| `schema_version` | string | ✅ | `"router/2.0"` |
 | `turn_id` | string | ✅ | |
+| `segment_id` | string | ✅ | ID của segment intake đã persist (§6.4) |
 | `route_type` | enum | ✅ | `new_task`, `reply`, `update`, `cancel`, `clarify_route` |
 | `target_task_id` | string \| null | ✅ | null chỉ với `new_task`, `clarify_route` |
 | `target_question_id` | string \| null | ✅ | bắt buộc với `reply` khi task có >1 question mở |
@@ -241,15 +249,16 @@ flowchart TD
 | **RT2** | `reply`/`update`/`cancel` ⇒ `target_task_id` **và** `explicit_target` bắt buộc. Thiếu một trong hai ⇒ `clarify_route`. |
 | **RT3** | Không được gán sang "task gần nhất" khi thiếu explicit target — kể cả khi chỉ có một task đang mở. |
 | **RT4** | `reply` khi task có >1 question mở ⇒ `target_question_id` bắt buộc; thiếu ⇒ `clarify_route` với `unresolved_reason = ambiguous_question`. |
-| **RT5** | `clarify_route` ⇒ `candidate_task_ids` không rỗng, và sinh **routing question**; **không** gọi root. |
+| **RT5** | `clarify_route` sinh **routing question**, không gọi execution root. `candidate_task_ids` được rỗng nếu không có ứng viên, kể cả `unknown_task`; không bịa task để làm đầy danh sách. |
 | **RT6** | Router **không** quyết định thực thi. Không có field action/call trong router output. |
 
 ### 6.3. Ví dụ
 
 ```json
 {
-  "schema_version": "router/1.0",
+  "schema_version": "router/2.0",
   "turn_id": "turn_0042",
+  "segment_id": "turn_0042:seg_01",
   "route_type": "reply",
   "target_task_id": "task_12",
   "target_question_id": "task_12:q_01",
@@ -266,7 +275,15 @@ flowchart TD
 
 ---
 
-## 7. Contract 4 — Question (`question/1.0`)
+### 6.4. Segmentation trước routing (`turn-segments/1.0`)
+
+Intake giữ turn gốc và text_raw bất biến. Record đóng `{schema_version, turn_id, segments}`; mỗi segment đóng `{segment_id, source, explicit_target}`. source là `{ref, quote, span}` trỏ raw text của turn; span `{start,end}` do Harness resolve theo Unicode code point, model chỉ đề xuất ref/quote. Quote không resolve duy nhất ⇒ hỏi làm rõ, không chọn offset tùy ý. segment_id do Harness cấp, duy nhất trong turn, thứ tự mảng là thứ tự tiếp nhận các phần.
+
+Mỗi segment được route riêng theo thứ tự với cùng turn_id; router/2.0 thêm segment_id bắt buộc. explicit_target dùng cấu trúc §6.1 hoặc null; không truyền target từ segment khác. Một turn một yêu cầu vẫn có một segment. Tách khi mục tiêu độc lập rõ; không tách máy móc theo dấu phẩy. Chưa rõ ranh giới thì hỏi routing clarification, chưa dispatch. Dependency chỉ từ yêu cầu rõ hoặc quan hệ dữ liệu thật, không từ thứ tự câu. Q3 áp dụng cho từng segment, tránh nhiều routing question trùng cho một segment.
+
+---
+
+## 7. Contract 4 — Question (`question/2.0`)
 
 ### 7.1. Schema
 
@@ -275,15 +292,17 @@ flowchart TD
 | `question_id` | string | ✅ | `q_{2d}` (business) hoặc `rq_{2d}` (routing) |
 | `kind` | enum | ✅ | `business`, `confirmation`, `routing` |
 | `task_id` | string \| null | ✅ | **null chỉ với `routing`** |
-| `turn_id` | string \| null | ✅ | bắt buộc với `routing` |
+| `turn_id` | string \| null | ✅ | bắt buộc với routing |
+| `segment_id` | string \| null | ✅ | bắt buộc với routing, trỏ segment thuộc turn_id; null nếu không gắn segment |
 | `version` | integer | ✅ | +1 mỗi lần diễn đạt lại; confirmation token gắn vào đây |
 | `status` | enum | ✅ | `queued`, `presented`, `answered`, `superseded`, `cancelled` |
 | `purpose` | enum | ✅ | `missing_argument`, `ambiguity`, `confirmation`, `clarification` |
 | `text` | string | ✅ | BẮT BUỘC chứa `task.label` với `business`/`confirmation` |
-| `missing_fields` | string[] | ✅ | JSON Pointer vào `input_schema` của capability (vd `/level_pct`) |
+| `missing_fields` | string[] | ✅ | JSON Pointer vào input_schema của argument_context; rỗng nếu không điền argument |
+| `argument_context` | object \| null | ✅ | Object đóng {name, version}; bắt buộc khi missing_fields không rỗng. Confirmation bắt buộc null và missing_fields=[] vì capability đã nằm trong pending proposal |
 | `choices` | array | ✅ | `[{id, label}]`; rỗng = free text |
 | `allow_free_text` | boolean | ✅ | |
-| `confirms` | object \| null | ✅ | bắt buộc khi `purpose = confirmation`: `{capability, version, arguments_hash, expires_at}` |
+| `proposal_id` | string \| null | ✅ | Harness cấp, trỏ pending proposal bất biến; bắt buộc khi purpose=confirmation, null cho mục đích khác. Token và binding nội bộ không vào prompt |
 | `candidate_task_ids` | string[] | ✅ | chỉ với `routing` |
 | `created_revision` | integer \| null | ✅ | null với `routing` |
 | `answered_by_turn_id` | string \| null | ✅ | |
@@ -294,21 +313,21 @@ flowchart TD
 |---|---|
 | **Q1** | Tối đa **1 business question** mở mỗi task. |
 | **Q2** | Tối đa **1 confirmation** mở mỗi task, gắn với đúng `(capability, version, arguments_hash)`. |
-| **Q3** | Tối đa **1 routing question** mỗi turn. |
-| **Q4** | Question `routing` **không** chiếm slot business, **không** cần task, được phát TTS như câu hỏi thường. |
+| **Q3** | Tối đa 1 routing question mở mỗi segment; turn gốc và segment phải được giữ trong binding. |
+| **Q4** | Routing question không chiếm slot business, task_id=null, gắn turn_id/segment_id; được phát TTS như câu hỏi thường. |
 | **Q5** | Trả lời cho `version` cũ ⇒ không áp dụng; đánh dấu `superseded`, tạo question mới nếu cần, thông báo cho user. |
 | **Q6** | Không TTL, không tự động gán đáp án. Chỉ `superseded`/`cancelled` khi có event. |
-| **Q7** | Confirmation hết hiệu lực khi `task_revision` đổi, khi parameters đổi, hoặc khi quá `expires_at` (MẶC ĐỊNH 10 phút). |
+| **Q7** | Confirmation hết hiệu lực khi parameters đổi, hết hạn hoặc revision đổi ngoài transaction reply hợp lệ. Ngoại lệ nguyên tử và kiểm revision trước reply theo P3/§11.3; không miễn kiểm cho event khác. |
 
 ---
 
-## 8. Contract 5 — RootStep Input (`root-step/1.1`)
+## 8. Contract 5 — RootStep Input (`root-step/2.0`)
 
 ### 8.1. Bảng field (đóng)
 
 | Field | Kiểu | Bắt buộc | Nullable | Ghi chú |
 |---|---|---|---|---|
-| `schema_version` | string | ✅ | ❌ | `"root-step/1.1"` |
+| `schema_version` | string | ✅ | ❌ | `"root-step/2.0"` |
 | `request_id` | string | ✅ | ❌ | Harness cấp |
 | `task_id` | string | ✅ | ❌ | Root **chỉ** được gọi cho task cụ thể |
 | `task_revision` | integer | ✅ | ❌ | = `snapshot_revision` (§5) |
@@ -346,15 +365,15 @@ flowchart TD
 
 | Field con | Kiểu | Ghi chú |
 |---|---|---|
-| `acceptance_criteria[]` | object | `{criterion_id, text, required, verification}` — **không** phải string |
-| `facts[]` | object | `{key, value, source_ref, source_revision, as_of}` |
+| `acceptance_criteria[]` | object | `{criterion_id, text, required, kind, verification}` — kind theo §8.14, không phải string |
+| `facts[]` | object | `{key, value, source_ref, source_revision, as_of, memory_provenance?}` — §8.13 |
 | `open_questions[]` | object | `{question_id, kind, purpose, version, status}` — gồm cả question đang `presented` |
 | `steps[]` | object | `{step_id, status, capability, depends_on[], result_ref?}` |
 | `pending_calls[]` | object | `{call_id, capability, status}` |
 
 ### 8.5. `observations[]`
 
-`{id, source, source_event_ids[], observed_at, revision, trust, resource?, derived_from?, data}`
+`{id, source, source_event_ids[], observed_at, revision, trust, resource?, derived_from?, verification?, data}`; verification bắt buộc cho evidence action_state (§8.14)
 
 - `trust ∈ {local_state, tool_output, web, derived, user_stated}`.
 - `resource ∈ {key, revision}` — bắt buộc cho observation của state hệ điều hành.
@@ -377,7 +396,7 @@ Chỉ `{name, version, description, input_schema, output_schema, execution{effec
 
 `{memory_id, version, kind, scope, key, value, source_event_ids[], undo_available}`. Không đưa history/audit.
 
-### 8.9. Thay đổi so với `root-step/1.0`
+### 8.9. Lịch sử thay đổi 1.0 → 1.1; bổ sung 2.0 ở §8.11–8.14
 
 | # | Thay đổi | Lý do |
 |---|---|---|
@@ -389,14 +408,14 @@ Chỉ `{name, version, description, input_schema, output_schema, execution{effec
 | 6 | `observations[].observed_at/source_event_ids/resource` | Q12 |
 | 7 | `facts[].source_revision/as_of` | Q15 |
 | 8 | `acceptance_criteria` object có `criterion_id/required/verification` | Q05 |
-| 9 | `policy` đóng đủ 5 field | Q09 |
+| 9 | `policy` dùng đầy đủ field ở §8.1, không dùng ví dụ 5 field cũ làm schema | Q09 |
 | 10 | `evidence_refs` được phép trỏ `step_id` | C21 |
 
 ### 8.10. Ví dụ rút gọn
 
 ```json
 {
-  "schema_version": "root-step/1.1",
+  "schema_version": "root-step/2.0",
   "request_id": "req_007",
   "task_id": "task_12",
   "task_revision": 8,
@@ -407,7 +426,11 @@ Chỉ `{name, version, description, input_schema, output_schema, execution{effec
     "cross_task_context": "explicit_reference_only",
     "auto_complete_enabled": true,
     "confirmation_required_effects": ["destructive", "external"],
-    "max_parallel_calls": 1
+    "max_parallel_calls": 1,
+    "skill_enforcement": "strict",
+    "research_lang": "vi_then_en",
+    "research_allow_domains": [],
+    "research_block_domains": []
   },
   "task": {
     "task_id": "task_12",
@@ -416,7 +439,7 @@ Chỉ `{name, version, description, input_schema, output_schema, execution{effec
     "status": "READY",
     "revision": 8,
     "acceptance_criteria": [
-      { "criterion_id": "c1", "text": "Âm lượng loa chính bằng 30%.", "required": true, "verification": "readback" }
+      { "criterion_id": "c1", "text": "Âm lượng loa chính bằng 30%.", "required": true, "kind": "action_state", "verification": "readback" }
     ],
     "facts": [
       { "key": "target_device", "value": "speaker_main", "source_ref": "obs_device", "source_revision": 3, "as_of": "2026-12-10T11:03:52.118Z" }
@@ -437,20 +460,44 @@ Chỉ `{name, version, description, input_schema, output_schema, execution{effec
       "revision": 8,
       "trust": "tool_output",
       "resource": { "key": "audio.output/speaker_main", "revision": 4 },
-      "data": { "device_id": "speaker_main", "level_pct": 30, "verified": true }
+      "verification": { "status": "verified", "method": "readback", "source_event_ids": ["evt_000123"] },
+      "data": { "device_id": "speaker_main", "level_pct": 30 }
     }
   ],
   "skills": [],
   "capabilities": [],
   "retrieved_memory": [],
   "recent_steps": [{ "event_id": "evt_000123", "step_id": "task_12:step_07", "type": "call_result" }],
-  "budget": { "model_steps_remaining": 9, "tool_calls_remaining": 19, "context_tokens_remaining": 1_400 }
+  "budget": { "model_steps_remaining": 9, "tool_calls_remaining": 19, "context_tokens_remaining": 1400 }
 }
 ```
 
 ---
 
-## 9. Contract 6 — RootStep Output / Decision (`root-decision/1.1`)
+### 8.11. latest_message — object đóng
+
+Bắt buộc đủ `{id, turn_id, text_raw, text_normalized, explicit_target, reply_to, asr}` khi khác null. id/turn_id/text_raw/text_normalized là string; text_raw nguyên văn, normalization chỉ dùng matching. explicit_target dùng §6.1 hoặc null (new task). reply_to là null hoặc object đóng `{question_id, version}` với version nguyên >=1; version cũ không được áp dụng. asr là null với text input, hoặc object đóng `{utterance_id, language, confidence}`; utterance_id string, language string|null, confidence number 0–1|null, không bịa confidence. Nguồn segment nằm trong trigger event để đối chiếu turn gốc; không thay raw text bằng normalization.
+
+### 8.12. policy — field và kiểu đóng
+
+Tất cả field §8.1 bắt buộc, không nullable. external_search_enabled và auto_complete_enabled là boolean; cross_task_context chỉ nhận explicit_reference_only; confirmation_required_effects là mảng enum effect không trùng, bắt buộc chứa destructive và external. max_parallel_calls integer >=1. skill_enforcement ∈ {strict, advisory}, advisory chỉ sandbox/shadow theo E4. research_lang mặc định vi_then_en (enum hiện tại chỉ giá trị này); research_allow_domains/research_block_domains là string[], block thắng allow; allow rỗng không bỏ block. Thêm giá trị policy phải qua versioning/config validation, không nhận field tùy ý.
+
+### 8.13. Memory → fact → argument
+
+Memory active có scope phù hợp được project thành task.fact, không thêm source kind. facts giữ các field §8.4 và optional `memory_provenance` đóng `{memory_id, version, scope, source_event_ids, status, checked_at}`; bắt buộc với fact từ memory. status phải active lúc dựng snapshot; checked_at UTC. source_event_ids phải tồn tại và truy về user event, không coi web/tool là sở thích user. Dùng argument_sources.kind=fact và ref là fact key. User hiện tại ưu tiên memory. Trước dispatch revalidate memory version/status/scope; revoked hoặc superseded ⇒ không dùng fact cũ, dựng snapshot mới. Không chỉ dựa vào việc fact từng có trong snapshot để bỏ kiểm tra thu hồi.
+
+### 8.14. Evidence theo loại tiêu chí
+
+acceptance_criteria thêm `kind ∈ {action_state, informational}`. criteria_results.status ∈ {met, unmet, unknown}; không đủ evidence ⇒ unknown/unmet, không success.
+
+- action_state: readback/output_assert xác minh trạng thái yêu cầu; evidence trỏ observation có verification `{status, method, source_event_ids}`. status ∈ {verified, failed, unknown}; method ∈ {readback, output_assert}; refs phải tồn tại trong snapshot/journal. Không coi exit code 0 là đủ cho yêu cầu trạng thái khác.
+- informational: evidence trỏ observation chứa nội dung nguồn và citation `{source_ref, fetched_at, quote}` trong data; source_ref là URL hoặc tham chiếu tài liệu. Quote phải đối chiếu nội dung đã nhận và hỗ trợ kết luận; URL đơn lẻ không đủ. Không tự gắn verified chỉ vì fetch thành công.
+- Model chỉ trỏ evidence trong snapshot. Harness kiểm nguồn/độ phủ criterion; chưa có kiểm tra tất định phù hợp thì không auto-complete. Model finish vẫn qua validation, không phải tự cấp thành công.
+- AC1–AC5 không nới: web citation không tự đủ điều kiện AC2. Auto-complete phải có verifier phù hợp và evidence đạt trust/verification yêu cầu.
+
+---
+
+## 9. Contract 6 — RootStep Output / Decision (`root-decision/2.0`)
 
 ### 9.1. Envelope (đúng 6 field)
 
@@ -460,7 +507,7 @@ Chỉ `{name, version, description, input_schema, output_schema, execution{effec
 
 | `decision.type` | Payload bắt buộc |
 |---|---|
-| `ask_user` | `question{text, purpose, missing_fields[], choices[], allow_free_text, confirms?}` |
+| `ask_user` | `question{text, purpose, argument_context, missing_fields[], choices[], allow_free_text, proposal?}`; proposal bắt buộc khi purpose=confirmation, cấm ở purpose khác. Proposal đóng `{skill_id, call}`; call đóng `{name, version, arguments, argument_sources}` |
 | `call_tools` | `{skill_id?, calls[]}` — `calls` không rỗng; `skill_id` tuỳ chọn, neo allowlist (§12.3 E2) |
 | `report_blocked` | `reason_code, message, missing_capabilities[], missing_resources[]` |
 | `finish` | `outcome ∈ {success, partial, failed}`, `message`, `criteria_results[{criterion_id, status, evidence_refs[]}]` |
@@ -483,7 +530,7 @@ Chỉ `{name, version, description, input_schema, output_schema, execution{effec
 | ID | Luật | Mã lỗi |
 |---|---|---|
 | V1 | Schema envelope đóng, đủ 6 field, không field lạ | `schema_invalid` |
-| V2 | 4 field định danh echo khớp input | `schema_invalid` |
+| V2 | request_id/task_id/task_revision echo input; schema_version phải là root-decision/2.0, không echo root-step/2.0 | `schema_invalid` |
 | V3 | `decision.type` thuộc union, đúng payload | `schema_invalid` |
 | V4 | `evidence_refs` ⊆ ref set của snapshot | `evidence_invalid` |
 | V5 | `calls` không rỗng; `proposal_id` duy nhất | `schema_invalid` |
@@ -495,11 +542,11 @@ Chỉ `{name, version, description, input_schema, output_schema, execution{effec
 | V11 | `depends_on` tạo DAG, không cycle, không self-edge, target tồn tại | `schema_invalid` |
 | V12 | Không call capability ngoài snapshot (kể cả đúng tên) | `unsupported_capability` |
 | V13 | `ask_user.question.text` chứa `task.label` | `schema_invalid` |
-| V14 | `purpose = confirmation` ⇒ có `confirms{}` và effect yêu cầu confirmation | `permission_denied` |
+| V14 | purpose=confirmation ⇒ có proposal đầy đủ và effect yêu cầu confirmation. Validate call theo V6–V10, V12, V19–V21 với proposal.skill_id; Harness tự tính hash. Cấm model-supplied confirms/hash/token/expiry/binding | `permission_denied` |
 | V15 | `finish.criteria_results` phủ **đúng một lần** mọi `required` criterion | `schema_invalid` |
 | V16 | `outcome = success` chỉ khi mọi `required` criterion `met` **và** mỗi `met` có ≥1 evidence ref hợp lệ | `unsupported_success` |
 | V17 | Không có `state_after`, không có secret/tiêu chí ẩn trong input | `contract_version_mismatch` |
-| V18 | Mọi `ask_user` có `missing_fields` trỏ tới argument thật của capability đang xét | `schema_invalid` |
+| V18 | missing_fields không rỗng ⇒ argument_context={name,version} khớp capability trong snapshot và mọi pointer resolve vào input_schema. Không điền argument ⇒ missing_fields=[] và context=null. Confirmation dùng proposal, bắt buộc context=null và missing_fields=[] | `schema_invalid` |
 | V19 | `call_tools.skill_id` (nếu có) phải tồn tại trong `skills[]` của snapshot | `schema_invalid` |
 | V20 | Nếu có `skill_id`: mọi `calls[].name` ∈ `allowed_capabilities` của skill đó — chặn khi `skill_enforcement = strict`, cảnh báo khi `advisory` | `resource_not_allowed` |
 | V21 | Call có `effect ≠ read` (write/external/destructive) **bắt buộc** có `call_tools.skill_id`; thiếu ⇒ từ chối. Call `read` được phép không cần `skill_id` | `skill_required` |
@@ -535,14 +582,14 @@ Vi phạm lần hai ⇒ task `FAILED` với `reason_code` tương ứng. **Khôn
 
 ---
 
-## 11. Contract 8 — Permission & confirmation (`policy/1.0`)
+## 11. Contract 8 — Permission & confirmation (`policy/2.0`)
 
 ### 11.1. Bảng effect → policy
 
 | effect | Tự động? | Confirmation | Ghi chú |
 |---|---|---|---|
 | `read` | ✅ | không | Phải idempotent |
-| `write` | ✅ nếu `verification ≠ none` | nếu không verify được | |
+| `write` | ✅ nếu `verification ≠ none` | không bắt buộc mặc định | Không verify được ⇒ không đăng ký; confirmation không thay verification |
 | `destructive` | ❌ | **bắt buộc** | Token one-shot |
 | `external` | ❌ | **bắt buộc** + `policy.external_search_enabled` | |
 
@@ -551,26 +598,28 @@ Vi phạm lần hai ⇒ task `FAILED` với `reason_code` tương ứng. **Khôn
 ### 11.2. Confirmation token
 
 ```
-token = HMAC-SHA256(secret,
-  task_id | capability | version | arguments_hash | question_version | expires_at)
+binding = {task_id, proposal_id, capability, version, arguments_hash,
+           skill_id, registry_version, question_id, question_version,
+           authorization_revision, expires_at}
+token = HMAC-SHA256(secret, serialize_canonical(binding))
 ```
 
 | Luật | Nội dung |
 |---|---|
 | **P1** | Token **chỉ** dùng một lần; dùng xong ghi event `decision_committed` với `token_consumed = true`. |
 | **P2** | `arguments_hash` = hash của `serialize_canonical(arguments)`. Đổi bất kỳ argument ⇒ huỷ token. |
-| **P3** | `task_revision` đổi ⇒ huỷ token (giải quyết Q7). |
+| **P3** | Thay đổi task ngoài transaction xử lý reply hợp lệ ⇒ hủy token. Kiểm revision trước reply; chính transaction answer + consume + enqueue không tự làm token thất hiệu lực (§11.3). |
 | **P4** | Token **không** cấp quyền cho capability chưa đăng ký và không nới `permission_scope`. |
 | **P5** | `expires_at` MẶC ĐỊNH = tạo + 10 phút. |
 
 ### 11.3. Luồng confirmation (BẮT BUỘC)
 
-1. Model trả `ask_user` với `purpose = confirmation` và `confirms{capability, version, arguments_hash}` (V14).
-2. Harness ghi `pending_call{arguments, arguments_hash}` vào task và tạo token HMAC. **Model và user không nhận token.**
-3. User trả lời; Router gắn câu trả lời vào `question_id`.
-4. Nếu câu trả lời là **khẳng định** và cả `question.version`, `task_revision`, `arguments_hash` **chưa đổi** ⇒ Harness commit `call_queued` **không cần inference mới** (0 model step).
-5. Nếu **phủ định** ⇒ `question_answered`, huỷ `pending_call`, task về `READY`.
-6. Nếu bất kỳ thứ nào đã đổi ⇒ `permission_denied`, huỷ token, quay lại root với `trigger.type = validation_error`.
+1. **Đã được Sadowiz duyệt:** proposal đầy đủ nằm trong `ask_user.question.proposal`. Proposal là object đóng `{skill_id, call}`; `call` chứa `{name, version, arguments, argument_sources}` theo capability và source union §9.3. Một confirmation chỉ duyệt một call. `skill_id` bắt buộc với effect khác read. Không cho model sinh arguments_hash/token, proposal ID, registry binding, revision hay expiry. Question giữ text/purpose/argument_context/missing_fields/choices/allow_free_text; confirmation có argument_context=null và missing_fields=[]; `root-decision/2.0` dùng proposal thay confirms; output 1.x không được chấp nhận như 2.0.
+2. Harness validate/ground, kiểm permission/skill và lưu pending proposal bất biến: capability/version, arguments, sources, skill_id, registry binding. Harness tự tính hash; không khôi phục arguments từ hash.
+3. Token gắn binding §11.2; model/user không nhận token. authorization_revision là revision sau transaction lưu pending proposal/question, trước reply. Pending proposal giữ nguyên dữ liệu đã validate; registry thay đổi làm binding không hợp lệ.
+4. Router xác định reply. Trong một transaction: kiểm token/expiry/question/proposal/registry và revision trước reply; rồi ghi answer + consume + enqueue intent qua cửa commit. Những event của chính transaction này không tự hủy approval. Không cần inference mới; outbox vẫn revalidate trước dispatch.
+5. Phủ định ⇒ ghi answer, hủy pending proposal, không dispatch.
+6. Token hoặc binding không hợp lệ ⇒ không dispatch, ghi permission_denied, hủy token; không tự retry proposal cũ.
 
 **Lý do có bước 4:** confirmation là quyết định tất định của user, không cần model suy luận lại. Bỏ bước này sẽ tốn thêm ~4–8 s cho một thao tác mà kết quả đã biết.
 
@@ -584,12 +633,12 @@ Skill **không** được định nghĩa trong tài liệu này. Nguồn chuẩn
 
 | Nội dung | Sở hữu |
 |---|---|
-| Định dạng `SKILL.md`, namespace NS1–NS8, quy tắc S1–S18, resource layer, pipeline compile, checklist thêm skill | **SKILL.md** |
+| Định dạng `SKILL.md`, namespace NS1–NS8, quy tắc S1–S20, resource layer, pipeline compile, checklist thêm skill | **SKILL.md** |
 | Projection `skills[]` vào prompt, enforcement allowlist, mã lỗi, test | **HARNESS.md** (mục này) |
 
 **BẮT BUỘC**: `skill/1.0` **không còn là contract nguồn**. JSON chỉ là **artifact compile** (`skill.compiled.json`), không commit, không sửa tay, sinh từ Markdown.
 
-### 12.2. Projection `skills[]` (đưa vào `root-step/1.1`)
+### 12.2. Projection `skills[]` (đưa vào `root-step/2.0`)
 
 `{skill_id, version, kind, status, trigger, variables[], steps[], completion_checks[], allowed_capabilities[]}`
 
@@ -612,11 +661,11 @@ S-rules (định dạng) nằm ở SKILL.md; dưới đây là luật **thực t
 | **E1** | Mọi capability đã đăng ký **BẮT BUỘC** do ≥1 resource `active` cung cấp (`provides`). Capability không có resource ⇒ không được đăng ký. | `resource_not_allowed` |
 | **E2** | Khi `decision.call_tools.skill_id` có mặt: **mọi** call trong batch phải có capability ∈ `allowed_capabilities` của skill đó. | `resource_not_allowed` |
 | **E3** | `skill_id` phải tồn tại trong `skills[]` của snapshot; ngoài snapshot ⇒ từ chối. | `schema_invalid` |
-| **E4** | `policy.skill_enforcement = strict` ⇒ chặn; `advisory` ⇒ ghi `resource_not_allowed` + cảnh báo nhưng vẫn dispatch. **MẶC ĐỊNH 2 tuần đầu: advisory.** | — |
+| **E4** | `strict` mặc định và bắt buộc trước tác động thật. `advisory` chỉ trong sandbox/shadow không thực thi side effect thật, ghi cảnh báo để đo. Permission gate không bị nới. | — |
 | **E5** | Compile skill là **bước build**, không phải runtime. Runtime chỉ đọc `compiled`; hash compiled vào **registry snapshot** ⇒ `registry_version` (tách khỏi `model_version`, §3.5). | `skill_invalid` |
 | **E6** | Skill **không** cấp quyền; mọi bước vẫn qua permission gate §11. | `permission_denied` |
 | **E7** | Skill không gọi skill khác (không đệ quy). | `schema_invalid` |
-| **E8** | `system.state.report` hoặc `skill_created` thiếu/không `validated` ⇒ Harness **không** được khởi động. | `skill_invalid` |
+| **E8** | `system.state.report` thiếu/không validated ⇒ không khởi động. `skill_created` hiện chỉ là draft thông tin, không executable, không vào snapshot và không chặn khởi động. | `skill_invalid` |
 | **E9** | Skill `kind = advisory` không có Flow, không dispatch, không tiêu `tool_calls`; chỉ là hướng dẫn cho `decision.ask_user`/`finish`/`blocked`. | — |
 
 ### 12.4. Danh mục skill BẮT BUỘC (chốt)
@@ -632,12 +681,12 @@ S-rules (định dạng) nằm ở SKILL.md; dưới đây là luật **thực t
 | `ops.` | `ops.web.open_url` | executable | `browser.launch` | write |
 | `research.` | `research.web.search` | executable | `web.search` | read |
 | `research.` | `research.web.read` | executable | `web.fetch` | read |
-| `research.` | `research.ask_user` | **advisory** | — | — |
-| meta | `skill_created` | executable | `skill.compiler`, `skill.registry`, `files.write` | write |
+| `research.` | `research.user.ask` | **advisory** | — | — |
+| meta (hoãn) | `skill_created` | draft thông tin, chưa executable | Chưa kích hoạt | — |
 
-Chi tiết flow, biến, completion check: SKILL.md §9. File `skills/<skill_id>/SKILL.md` **chưa được build** — chờ user review SKILL.md trước.
+Chi tiết flow, biến, completion check: SKILL.md §9. File `skills/<skill_id>/SKILL.md` chưa được build; nguyên tắc đã được user duyệt, bước tiếp là implementation và kiểm thử. skill_created vẫn hoãn thực thi theo §12.4.
 
-**BẮT BUỘC**: `system.state.report` **và** `skill_created` phải tồn tại và `validated`; thiếu ⇒ Harness không khởi động.
+**BẮT BUỘC**: chỉ `system.state.report` là bootstrap gate trong danh mục này. Agent dự án tự tạo skill được hoãn sang phiên bản sau; không kích hoạt quyền ghi từ bản draft skill_created.
 
 ### 12.5. Resource layer (tóm tắt — chi tiết ở SKILL.md §6)
 
@@ -715,7 +764,7 @@ Ba đường phát, không trộn:
 | `model_timeout` | Harness | ✅ 1 lần | |
 | `contract_version_mismatch` | Validator | ❌ | |
 | `resource_not_allowed` | Skill enforcement | ❌ (strict) | Capability ngoài allowlist của skill |
-| `skill_invalid` | Compiler/Registry | ❌ | SKILL.md lỗi, hash lệch, hoặc thiếu `system.state.report`/`skill_created` |
+| `skill_invalid` | Compiler/Registry | ❌ | SKILL.md executable lỗi, hash lệch, hoặc thiếu system.state.report validated; draft skill_created không phải lỗi khởi động |
 | `skill_required` | Validator | ✅ 1 lượt sửa | Call `effect ≠ read` mà thiếu `skill_id` (V21) |
 | `registry_version_mismatch` | Harness | ❌ | Registry đổi giữa inference hoặc lệch manifest |
 | `model_version_mismatch` | Harness | ❌ | Không resume |
@@ -856,7 +905,7 @@ Nếu bất kỳ AC nào sai ⇒ **không** auto-complete; model vẫn phải `f
 | T21 | Routing question không chiếm slot business, không gọi root | RT5, Q4 |
 | T22 | `skills[]` chỉ chứa `validated` và đúng projection | §8.6, PJ1–PJ3 |
 | T23 | Skill gọi capability ngoài `allowed_capabilities` ⇒ `resource_not_allowed` (strict) / cảnh báo (advisory) | E2, V20 |
-| T24 | SKILL.md lỗi compile ⇒ `skill_invalid`; thiếu `system.state.report` hoặc `skill_created` ⇒ Harness không khởi động | E5, E8 |
+| T24 | Skill executable lỗi compile ⇒ skill_invalid; thiếu system.state.report validated ⇒ không khởi động; skill_created draft/absent không chặn và không vào snapshot | E5, E8 |
 | T25 | Capability không có resource `active` cung cấp ⇒ không đăng ký được | E1 |
 | T26 | Hash `skill.compiled.json` khớp registry snapshot; lệch ⇒ `skill_invalid` | E5 |
 | T27 | Call `effect ≠ read` mà thiếu `skill_id` ⇒ `skill_required`; call `read` không cần | V21 |
@@ -899,7 +948,7 @@ runtime/
 | P1d | recovery + cancel + budget + model version | T06, T12, T13 | ~1,5 tuần |
 | P1e | permissions + skills + memory + responses + auto-complete | T04, T09, T15–T17, T19, T20 | ~2 tuần |
 
-Sau P1e mới tải model (P2/PD phase). Mọi lỗi đo được sau đó là lỗi model, không phải lỗi Harness.
+Sau P1e mới tải model (P2/PD phase). Fake-root tests chỉ giảm rủi ro Harness; lỗi sau đó vẫn phải phân loại giữa model, retrieval, ASR, Harness và executor, không mặc định quy về model.
 
 ---
 
@@ -916,9 +965,9 @@ Sau P1e mới tải model (P2/PD phase). Mọi lỗi đo được sau đó là l
 | F7 | Rollout model có shadow/canary | Trước P6 | Ghi `model_version` mỗi request |
 | F8 | Barge-in, wake-word, AEC | Có benchmark audio | Không đổi quy tắc task |
 | F9 | Tối ưu prefix cache + KV quant theo profile | Khi `hardware_probe` có ≥3 profile | Liên quan trực tiếp latency |
-| F10 | CI chạy T01–T22 trên mọi commit | Ngay từ P1a | Không có ngoại lệ |
+| F10 | Thiết lập CI ngay từ P1a; tăng coverage theo từng pha đến T01–T29, ST01–ST17 và các test bổ sung | Không đợi toàn bộ suite tồn tại mới thiết lập CI | Báo rõ test chưa triển khai |
 
-**BẮT BUỘC**: không mở F-item nào khi T01–T22 chưa xanh.
+**BẮT BUỘC**: trước mở rộng tính năng sau MVP, suite Harness/skill phải xanh. F10 là hạ tầng kiểm thử cần thiết ngay từ đầu, không bị chặn bởi điều kiện này.
 
 ---
 
@@ -937,7 +986,7 @@ Sau P1e mới tải model (P2/PD phase). Mọi lỗi đo được sau đó là l
 | C09 `open_questions` | §8.4 (gồm cả `presented`), Q5 |
 | C10 TTS FIFO vs ưu tiên | §13.3 |
 | C11 nhiều question/task | Q1, Q2 |
-| C12 một decision / nhiều nhánh | §5 R7 + `max_parallel_calls`; mỗi inference đúng một decision, nhánh độc lập là request riêng trên cùng `task_revision` |
+| C12 một decision / nhiều nhánh | §5 R7 + `max_parallel_calls`; mỗi inference đúng một decision; request riêng vẫn chịu revision check toàn task |
 | C13 pointer base | §9.3 (`kind = obs` ⇒ pointer tương đối với `data`) |
 | C14 `volume_pct` | canonical state path: `audio.output.{device_id}.level_pct` |
 | C15 thiếu `CANCELLING` | §13 |
@@ -946,4 +995,36 @@ Sau P1e mới tải model (P2/PD phase). Mọi lỗi đo được sau đó là l
 | C18–C20 (citation `[S1]`, casing, `text_normalized`) | Ngoài phạm vi tài liệu này — thuộc chỉnh sửa văn bản của ARCHITETURE/RoadToTrainModel |
 | C21 task thiếu steps | §8.4 `steps[]` |
 
-**CHƯA CHỐT** (không thuộc phạm vi tài liệu này): chọn TTS engine, chọn ASR checkpoint, ngưỡng latency/accuracy sản phẩm, multi-user. Xem `DECISION-LOG-v1.1.md` O-02…O-10.
+**CHƯA CHỐT** (không thuộc phạm vi tài liệu này): chọn TTS engine, chọn ASR checkpoint, ngưỡng latency/accuracy sản phẩm, multi-user. Các lựa chọn này phải được user xác nhận trực tiếp; decision log cũ chưa có trong repo.
+
+---
+
+## 23. Các quyết định A–G đã duyệt và trạng thái triển khai
+
+Confirmation đã đồng bộ sang hướng mới trong bảng field, validation và token binding. Các contract 2.0 là đặc tả đích chưa có schema executable; không parse output 1.x như 2.0. A–G đã được Sadowiz duyệt và đặc tả ở §3.6, §6.4, §7, §8.11–8.14. Không yêu cầu quyết định lại các lựa chọn này; phần còn lại là implementation và kiểm chứng. Đổi nghĩa/field phải bump major theo quy tắc đầu tài liệu, cập nhật toàn bộ schema/fixtures/serializer/test và registry version liên quan trong cùng đợt.
+
+| Hạng mục | Quyết định đã chốt / việc triển khai còn lại |
+|---|---|
+| Request metadata | Record bất biến ngoài prompt theo §3.6; cần schema và replay test |
+| Confirmation | Đã chuyển đặc tả sang root-decision/2.0, question/2.0 và policy/2.0 (§7, §9, §11). Proposal inline, binding/token do Harness cấp. Không còn dùng confirms của 1.x. Còn implementation schema/fixture/test; không phải quyết định thiết kế đang mở |
+| latest_message / policy | Cấu trúc đóng theo §8.11–8.12; cần schema, fixture và validation |
+| Question | argument_context xác định capability của pointer; confirmation dùng proposal, không khai context thứ hai (§7, §9) |
+| Multi-intent turn | Segmentation trước routing theo §6.4; không đoán target hoặc dependency từ dấu câu |
+| Memory grounding | Memory hợp lệ project thành fact có provenance; dùng kind=fact, không thêm source kind (§8.13) |
+| Evidence | Tách action/state và informational evidence theo §8.14; auto-complete không nới AC1–AC5 |
+| Review dữ liệu | MVP user accept/reject từng sample; batch chỉ là cách hiển thị, không accept hàng loạt (RoadToDistillation §7) |
+
+Kiểm chứng bắt buộc bổ sung (chưa có implementation):
+- T30: snapshot hash loại đúng snapshot_id, tái lập và phát hiện thay đổi nội dung.
+- T31: hai request cùng revision ⇒ request commit sau bị stale; batch đã commit tiếp tục theo revalidation.
+- T32: reply hợp lệ không tự hủy token; thay đổi ngoài luồng, replay, expiry, registry/arguments đổi đều bị chặn; crash không dispatch trùng.
+- T33: clarify_route không có candidate; nhiều segment trong turn; không mất explicit targeting.
+- T34: metadata pin bất biến và replay đúng cặp model/registry.
+- T35: advisory không gây side effect thật; strict chặn call ngoài allowlist.
+
+- T36: missing_fields resolve đúng argument_context; confirmation không có context mâu thuẫn.
+- T37: memory→fact giữ provenance; thu hồi trước dispatch chặn fact cũ.
+- T38: informational evidence cần nội dung/quote, URL đơn lẻ không đủ; không nới AC1–AC5.
+- T39: latest_message/reply version/ASR nullable và policy đóng được validate.
+
+Các test này bổ sung, không thay thế T01–T29/ST01–ST17. Chưa có schema/test trong repo ⇒ chưa được báo contract freeze hoặc runtime verified.
