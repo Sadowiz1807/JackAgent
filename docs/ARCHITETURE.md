@@ -1,6 +1,6 @@
 # AI Voice Local — Kiến trúc hệ thống
 
-Phiên bản: 1.2 — baseline thiết kế rebuild. Ngày cập nhật: 10/12/2026.
+Phiên bản: 1.4 — A–G đã duyệt và đồng bộ; chưa kiểm chứng schema/runtime. Ngày cập nhật: 10/12/2026.
 
 Tên file chuẩn của bộ tài liệu này là `ARCHITETURE.md`, giữ theo tên được yêu cầu.
 
@@ -9,11 +9,11 @@ Tên file chuẩn của bộ tài liệu này là `ARCHITETURE.md`, giữ theo t
 | Tài liệu | Sở hữu | Thắng khi xung đột về |
 |---|---|---|
 | `ARCHITETURE.md` (tài liệu này) | Kiến trúc tổng thể, khái niệm, ranh giới thành phần, cấu trúc dự án | Khái niệm và phân tầng |
-| [HARNESS.md](HARNESS.md) | `root-step/1.1`, `root-decision/1.1`, `router/1.0`, `question/1.0`, `event/1.0`, `capability/1.0`, revision, quyền, scheduler, recovery | Contract và hành vi Harness |
+| [HARNESS.md](HARNESS.md) | `root-step/2.0`, `root-decision/2.0`, `router/2.0`, `question/2.0`, `event/1.0`, `capability/1.0`, revision, quyền, scheduler, recovery | Contract và hành vi Harness |
 | [SKILL.md](../SKILL.md) | Namespace skill, định dạng `SKILL.md`, `resource.json`, compile, `skill_created` | Skill và resource |
-| [RoadToDistillation.md](RoadToDistillation.md) | Lộ trình distill, dataset `root-sft/1.1`, QLoRA, cổng đánh giá | Dữ liệu train và quy trình model |
+| [RoadToDistillation.md](RoadToDistillation.md) | Lộ trình distill, dataset `root-sft/2.0`, QLoRA, cổng đánh giá | Dữ liệu train và quy trình model |
 
-[RoadToTrainModel.md](RoadToTrainModel.md) giữ vai trò tài liệu nền về nguyên tắc train/đánh giá; không định nghĩa contract.
+Nguyên tắc dữ liệu và đánh giá có hiệu lực nằm trong RoadToDistillation.md. RoadToTrainModel.md chưa có trong repo, không phải dependency để triển khai và không dùng để suy diễn yêu cầu.
 
 ## 1. Vai trò và phạm vi
 
@@ -55,7 +55,7 @@ D01 và D05 áp dụng ở hai tầng khác nhau: việc tiếp nhận, gắn tu
 
 **Đã chốt** (chi tiết ở `HARNESS.md`, `SKILL.md`, `RoadToDistillation.md`): hardware đích là RTX 4060 Laptop 8 GB + 32 GB RAM (D10); không pretrain từ đầu, dùng pretrained rồi distill (D14/D15); Harness được tự commit COMPLETED khi đủ evidence (D11); skill gốc thuộc MVP (D12); user là người review dữ liệu (D13); resource manifest là `resource.json`.
 
-**Chưa chốt**: checkpoint model cụ thể, TTS engine, ASR checkpoint, tool ngoài 11 skill bắt buộc, và chỉ tiêu latency/accuracy sản phẩm (phải ghi thành `release-criteria.md` trước P2). Kiến trúc dùng adapter để không phụ thuộc các lựa chọn này.
+**Chưa chốt**: checkpoint model cụ thể, TTS engine, ASR checkpoint, tool ngoài 11 skill bắt buộc, và chỉ tiêu latency/accuracy sản phẩm (tiêu chí sơ bộ trước P2-lite, hiệu chỉnh trên pilot/dev và đóng băng trước PD7/release eval). Kiến trúc dùng adapter để không phụ thuộc các lựa chọn này.
 
 Mặc định kỹ thuật của baseline: một local user; ưu tiên adapter hệ điều hành Windows cho MVP; push-to-talk và text UI để thử nghiệm trước; wake-word là chế độ bổ sung; chỉ một root inference đang chạy tại một thời điểm, executors có concurrency riêng. Đây là mặc định thiết kế, không phải giới hạn model lâu dài.
 
@@ -74,7 +74,7 @@ Mặc định kỹ thuật của baseline: một local user; ưu tiên adapter h
 | Durable memory | Alias, sở thích và kỹ năng được rút ra, lưu có version để dùng phiên sau |
 | Goal | Kết quả mong muốn bằng mô tả và tiêu chí hoàn tất, không bị giới hạn bởi head phân loại cố định |
 
-Một turn chứa nhiều yêu cầu: nếu có chung mục tiêu hoặc dependency rõ thì tạo một task có nhiều step; nếu độc lập thì tạo nhiều task có nhãn riêng. Không tạo dependency chỉ vì hai yêu cầu xuất hiện cùng một câu. Trường hợp phân chia không rõ có thể hỏi user.
+Một turn nhiều yêu cầu được intake tách segment trước routing (HARNESS §6.4). Giữ turn gốc/raw text, segment ID và explicit target riêng; Harness resolve span từ ref/quote, model không sinh offset. Route segment theo thứ tự, không tách theo dấu phẩy hay suy target từ segment khác. Chung mục tiêu/dependency thật ⇒ một task nhiều step; độc lập ⇒ task riêng. Không rõ ranh giới ⇒ hỏi trước dispatch.
 
 Sự cô lập task là cô lập ngữ cảnh hội thoại và quyền sửa trạng thái, không phải giả định các task không cùng tác động tới hệ điều hành. Âm lượng, clipboard, cửa sổ foreground và thiết bị là tài nguyên chung cần scheduler quản lý.
 
@@ -108,7 +108,7 @@ flowchart TD
 | Scheduler | Locks, dependency, hàng đợi, retry | Tin tuyên bố “độc lập” của model mà không kiểm |
 | Executor | Thực thi khả năng đã đăng ký | Diễn giải một mục tiêu tự do thành lệnh tùy ý |
 | Memory service | Học có nguồn, scope, version, undo | Coi lời tool/web là sở thích user |
-| Skill compiler | Biên dịch `SKILL.md` → compiled, kiểm S1–S18 + P1–P5 | Tự tạo resource, tự nâng quyền, tự đặt `validated` |
+| Skill compiler | Biên dịch `SKILL.md` → compiled, kiểm S1–S20 + P1–P5 | Tự tạo resource, tự nâng quyền, tự đặt `validated` |
 | Permission gate | Ánh xạ effect → policy, phát/thu confirmation token | Coi confirmation là cấp quyền, nới `permission_scope` |
 | Response service | Text/TTS gắn task, trạng thái phát | Báo hoàn tất khi chưa có kết quả xác minh |
 
@@ -150,7 +150,7 @@ Nếu ASR nhận sai hoặc tên trùng nhau, đưa các nhãn phù hợp để 
 
 ### 5.2. Router contract
 
-**Contract đầy đủ ở [HARNESS.md](HARNESS.md) §6 (`router/1.0`)**: schema đóng, enum `route_type`, `explicit_target`, luật RT1–RT6 và ví dụ. Tài liệu này chỉ giữ nguyên tắc: router gắn turn với task/question đã được chỉ rõ hoặc đưa vào routing buffer; **không** đoán task gần nhất; **không** quyết định thực thi.
+**Contract đầy đủ ở [HARNESS.md](HARNESS.md) §6 (`router/2.0`)**: schema đóng, enum `route_type`, `explicit_target`, luật RT1–RT6 và ví dụ. Tài liệu này chỉ giữ nguyên tắc: router gắn turn với task/question đã được chỉ rõ hoặc đưa vào routing buffer; **không** đoán task gần nhất; **không** quyết định thực thi.
 
 `route_type` thuộc `new_task`, `reply`, `update`, `cancel`, `clarify_route`. `new_task` không cần target cũ; reply/update/cancel bắt buộc target tồn tại và explicit reference từ UI hoặc đoạn user nói. Target question phải thuộc đúng task. Nếu một task có nhiều câu hỏi đang mở thì cần xác định cả câu hỏi, không chỉ ID task.
 
@@ -176,7 +176,7 @@ Root có thể được dùng làm bộ đề xuất routing ở chế độ ri�
 
 Mỗi câu hỏi có ID do Harness cấp, `kind` (`business`/`confirmation`/`routing`), nội dung, `missing_fields`, danh sách lựa chọn, `version` và trạng thái `queued/presented/answered/superseded/cancelled`. **Câu hỏi `business`/`confirmation` có task ID; câu hỏi `routing` thì không** (`task_id = null`, gắn `turn_id`). Chi tiết và luật Q1–Q7 ở [HARNESS.md](HARNESS.md) §7. Một task tối đa một câu hỏi nghiệp vụ và một confirmation đang mở.
 
-Chỉ một câu hỏi được phát TTS tại một thời điểm. Các câu hỏi khác vẫn hiển thị trong UI; user có thể trả lời chúng trước bằng explicit target. `question_tts` phát FIFO và **không bị notification ngắt**; `notification_tts` ưu tiên thấp hơn và chỉ phát khi không có câu hỏi đang presented ([HARNESS.md](HARNESS.md) §13.3).
+Routing question gắn turn_id và segment_id; tối đa một routing question mở mỗi segment theo HARNESS Q3. Chỉ một câu hỏi được phát TTS tại một thời điểm. Các câu hỏi khác vẫn hiển thị trong UI; user có thể trả lời chúng trước bằng explicit target. `question_tts` phát FIFO và **không bị notification ngắt**; `notification_tts` ưu tiên thấp hơn và chỉ phát khi không có câu hỏi đang presented ([HARNESS.md](HARNESS.md) §13.3).
 
 Không dùng thời gian hết hạn để tự gán đáp án hoặc xóa tham chiếu. Khi sự kiện làm câu hỏi không còn đúng, đánh dấu superseded và tạo câu hỏi mới nếu cần. Câu hỏi làm rõ khác với xác nhận quyền thực thi; chúng có purpose và lifecycle riêng.
 
@@ -222,7 +222,7 @@ Facts ổn định tách khỏi snapshot trạng thái có revision. Thông tin 
 
 ### 8.0. Trạng thái: ĐÃ ĐƯỢC THAY THẾ
 
-Contract **có hiệu lực** là [HARNESS.md](HARNESS.md) §8 (`root-step/1.1`) và §9 (`root-decision/1.1`). Ví dụ JSON trong mục này là **bản 1.0 lịch sử**, giữ để đọc rationale — **không dùng để implement**.
+Contract **có hiệu lực** là [HARNESS.md](HARNESS.md) §8 (`root-step/2.0`) và §9 (`root-decision/2.0`). Ví dụ JSON trong mục này là **bản 1.0 lịch sử**, giữ để đọc rationale — **không dùng để implement**.
 
 Khác biệt chính so với 1.0: `context_revision` → `task_revision` + `snapshot_id`; `acceptance_criteria` là **object** `{criterion_id, text, required, verification}`; thêm `skills[]`, `task.steps[]`, `trigger.payload`, `latest_message.asr`, `observations[].observed_at/source_event_ids/resource`, `facts[].source_revision`; `argument_sources` có discriminator `kind`; business/routing question tách riêng; `finish` có thể do Harness tự commit (D11).
 
@@ -371,7 +371,7 @@ Các trường top-level là bắt buộc; mảng có thể rỗng, `latest_mess
 
 ### 8.2. Output chung
 
-Output có đúng sáu trường: `schema_version`, `request_id`, `task_id`, `task_revision`, `decision`, `evidence_refs` (bản 1.0 gọi hai trường đầu/cuối là `contract_version` và `context_revision`). Bốn trường định danh/version phải khớp input. Output chỉ có một decision, không chứa chuỗi suy nghĩ nội bộ. `evidence_refs` chỉ được tham chiếu message/observation/memory/step đã nằm trong snapshot.
+Output có đúng sáu trường: `schema_version`, `request_id`, `task_id`, `task_revision`, `decision`, `evidence_refs` (bản 1.0 gọi hai trường đầu/cuối là `contract_version` và `context_revision`). request_id/task_id/task_revision phải khớp input; schema_version dùng contract output riêng, không echo tên contract input. Output chỉ có một decision, không chứa chuỗi suy nghĩ nội bộ. `evidence_refs` chỉ được tham chiếu message/observation/memory/step đã nằm trong snapshot.
 
 | decision.type | Payload bắt buộc ngoài type | Ý nghĩa |
 |---|---|---|
@@ -604,9 +604,11 @@ Ví dụ record có hiệu lực:
 
 Mỗi thay đổi lưu previous version, nguồn user event, scope, nội dung và trạng thái active/draft/reverted. User có thể xem “đã học gì”, sửa hoặc hoàn tác. Undo memory khôi phục rule/version cho lần dùng sau; không tự hoàn tác side effect đã xảy ra trên máy. Task chưa dispatch phải revalidate nếu memory nguồn vừa bị thu hồi.
 
+Memory active, đúng scope được project thành fact có memory_id/version/scope/source_event_ids/status/checked_at; argument dùng kind=fact, không thêm source kind. Revalidate trước dispatch nếu nguồn bị thu hồi/superseded (HARNESS §8.13).
+
 User message hiện tại > lựa chọn cụ thể của task > preference phù hợp > default capability. Memory không được mở rộng quyền, tự tạo tool executable hoặc ghi đè policy. Trang web và tool logs không được coi là lời user sửa.
 
-Không cập nhật trọng số model online từ mọi câu nói. Fine-tune/distillation là pipeline offline riêng, dùng dữ liệu đã kiểm duyệt theo RoadToTrainModel.md.
+Không cập nhật trọng số model online từ mọi câu nói. Fine-tune/distillation là pipeline offline riêng, dùng dữ liệu đã kiểm duyệt theo RoadToDistillation.md.
 
 ## 13. Loop thực thi và điểm dừng
 
@@ -659,7 +661,7 @@ TTS adapter nhận text, language/voice, speaking rate, pitch/gain nếu engine 
 
 Notification queue chống phát trùng bằng notification ID và serialize TTS. Nhiều task xong có thể gộp một thông báo nhưng phải nêu kết quả từng task. Câu hỏi ưu tiên hợp lý trước thông báo dài; không làm mất kết quả task đã xong. Nếu phát âm thanh lỗi, giữ text và trạng thái delivery failed để có thể phát lại.
 
-Không nói “đã xong” chỉ vì tool trả exit code 0 nếu task yêu cầu trạng thái cụ thể chưa được kiểm. Informational task có tiêu chí bằng nội dung/citation; không bắt mọi task phải tạo side effect mới được hoàn tất.
+Không nói “đã xong” chỉ vì tool trả exit code 0 nếu task yêu cầu trạng thái cụ thể chưa được kiểm. Informational task có tiêu chí bằng nội dung/citation; không bắt mọi task phải tạo side effect. Evidence phải có nội dung nguồn, thời điểm và quote hỗ trợ kết luận; URL đơn lẻ không đủ. Chưa có verifier tất định phù hợp thì dùng model finish qua validation, không tự nới AC1–AC5 để auto-complete (HARNESS §8.14).
 
 ## 16. Cấu trúc dự án dự kiến
 
@@ -676,8 +678,7 @@ smodel/                          ← project root (working directory)
 │  ├─ ARCHITETURE.md             ← tài liệu này: kiến trúc tổng thể
 │  ├─ HARNESS.md                 ← contract + triển khai Harness
 │  ├─ RoadToDistillation.md      ← lộ trình distill + dataset
-│  ├─ RoadToTrainModel.md        ← nguyên tắc train/đánh giá (nền)
-│  └─ (review, decision log)     ← lịch sử, KHÔNG phải nguồn chuẩn
+│  └─ (chỉ tài liệu nguồn chuẩn; review/kế hoạch đặt ngoài docs/)
 │
 ├─ runtime/                      ← Harness (Python, async)
 │  ├─ __init__.py
@@ -731,24 +732,26 @@ smodel/                          ← project root (working directory)
 │  ├─ system.state.report/       system.file.find_open/
 │  ├─ system.clipboard.summarize/  system.proc.run_tests/
 │  ├─ ops.app.launch/            ops.web.open_url/
-│  ├─ research.web.search/       research.web.read/  research.ask_user/
-│  └─ skill_created/SKILL.md
+│  ├─ research.web.search/       research.web.read/  research.user.ask/
+│  └─ skill_created/SKILL.md     ← draft thông tin, không executable/không bootstrap gate
 │
 ├─ contracts/                    ← JSON Schema + serializer + fixtures
-│  ├─ root-step-1.1.schema.json
-│  ├─ root-decision-1.1.schema.json
-│  ├─ router-1.0.schema.json
-│  ├─ question-1.0.schema.json
+│  ├─ root-step-2.0.schema.json
+│  ├─ root-decision-2.0.schema.json
+│  ├─ router-2.0.schema.json
+│  ├─ root-request-1.0.schema.json
+│  ├─ turn-segments-1.0.schema.json
+│  ├─ question-2.0.schema.json
 │  ├─ event-1.0.schema.json
 │  ├─ capability-1.0.schema.json
 │  ├─ skill-compiled-1.0.schema.json
 │  ├─ resource-1.0.schema.json
-│  ├─ dataset-root-sft-1.1.schema.json
+│  ├─ dataset-root-sft-2.0.schema.json
 │  ├─ serialize.py              ← serialize_canonical / serialize_prompt
 │  └─ fixtures/
 │
-├─ distill/                      ← THƯ MỤC RIÊNG, standalone: distil model
-│  ├─ pyproject.toml             ← dependency riêng; có thể chuyển ra ngoài dự án
+├─ distill/                      ← hỗ trợ dữ liệu và điều phối distillation
+│  ├─ (dùng dependency chung của dự án; không bắt buộc package riêng)
 │  ├─ README.md                  ← cách chạy, biến môi trường, đường dẫn project
 │  ├─ distill.py                 ← CLI: generate → filter → split → train → eval → export
 │  ├─ scenarios.py               ← sinh/đọc scenario
@@ -756,10 +759,10 @@ smodel/                          ← project root (working directory)
 │  ├─ oracle.py                  ← G1–G5
 │  ├─ filter.py                  ← rejection sampling
 │  ├─ splits.py                  ← connected components
-│  ├─ dataset.py                 ← root-sft/1.1 converter
-│  ├─ train_qlora.py             ← QLoRA runner
+│  ├─ dataset.py                 ← root-sft/2.0 converter
+│  ├─ train_qlora.py             ← điều phối gọi model/root/train.py; không có vòng train riêng
 │  ├─ evaluate.py                ← closed-loop eval
-│  └─ export.py                  ← merge + GGUF → ghi vào model/exports/
+│  └─ export.py                  ← điều phối API export của model; không tự triển khai export
 │
 ├─ evaluation/                   ← sandbox và đo
 │  ├─ sandbox.py                 ← fake capability, oracle state
@@ -783,7 +786,7 @@ smodel/                          ← project root (working directory)
 │  ├─ cache/web/                 ← cache nội dung web (SKILL.md §10.5 R2)
 │  ├─ journal/                   ← event journal
 │  ├─ snapshots/                 ← snapshot bất biến (evidence refs)
-│  └─ datasets/                  ← root-sft/1.1 + manifest (checkpoint KHÔNG ở đây)
+│  └─ datasets/                  ← root-sft/2.0 + manifest (checkpoint KHÔNG ở đây)
 │
 └─ tests/
    ├─ test_contracts.py          ← schema + serializer
@@ -804,7 +807,7 @@ smodel/                          ← project root (working directory)
 | `resources/` | Code thực thi dùng chung; manifest `resource.json` | SKILL.md §6 |
 | `skills/` | Flow + allowed resources của từng skill | SKILL.md §5 |
 | `contracts/` | JSON Schema đóng, serializer, fixture | HARNESS.md §3–§14 |
-| `distill/` | **Thư mục riêng, standalone**: sinh trace, lọc, split, train QLoRA, eval, export → ghi kết quả vào `model/` | RoadToDistillation.md |
+| `distill/` | Thư mục hỗ trợ: sinh trace, lọc, review, split, dataset, eval và điều phối API train/export của model | RoadToDistillation.md |
 | `evaluation/` | Sandbox + oracle + metric | RoadToDistillation.md §12 |
 | `tools/` | CLI: compile, index, probe, review | nhiều tài liệu |
 | `configs/` | Profile hardware, policy, allowlist | HARNESS.md §11 |
@@ -815,7 +818,7 @@ smodel/                          ← project root (working directory)
 
 `model/asr/` và `model/root/` **BẮT BUỘC** đúng ba file: `model.py`, `config.py`, `train.py`.
 
-**BẮT BUỘC**: pipeline distill **không** thêm file thứ tư vào `model/root/`. Nó là package riêng `distill/`. `model/root/train.py` chỉ chứa vòng train/loss/masking **ở mức model**, được `distill/train_qlora.py` gọi vào.
+**BẮT BUỘC**: pipeline distill **không** thêm file thứ tư vào `model/root/`. Nó dùng thư mục hỗ trợ `distill/`. `model/root/train.py` sở hữu vòng train/loss/masking, checkpoint và export **ở mức model**, được `distill/train_qlora.py` gọi vào; không nhân đôi vòng train trong distill.
 
 **BẮT BUỘC**: checkpoint và export **không** nằm trong `model/asr/` hay `model/root/`; chúng ở `model/checkpoints/` và `model/exports/`. Nhờ vậy package code luôn đúng 3 file bất kể số run.
 
@@ -829,7 +832,8 @@ model/      → contracts
 resources/  → contracts
 runtime/    → contracts
 evaluation/ → runtime, contracts
-distill/    → evaluation (public API), contracts      ← KHÔNG import runtime nội bộ hay model code
+distill/    → model/root/train.py, evaluation (public API), contracts
+             ← không import runtime nội bộ; không có vòng train thứ hai
 tools/      → tất cả
 ```
 
@@ -845,23 +849,23 @@ tools/      → tất cả
 
 | Tài liệu | Vị trí | Lý do |
 |---|---|---|
-| `ARCHITETURE.md`, `HARNESS.md`, `RoadToDistillation.md`, `RoadToTrainModel.md` | `docs/` | Tài liệu thiết kế cho người đọc |
+| `ARCHITETURE.md`, `HARNESS.md`, `RoadToDistillation.md` | `docs/` | Tài liệu thiết kế nguồn chuẩn |
 | `SKILL.md` | **project root** | Agent đọc đầu tiên; là entry point cho mọi agent |
 | `skills/<id>/SKILL.md` | theo skill | Nguồn chuẩn của skill |
-| `docs/*review*`, decision log | `docs/` | Lịch sử, **không** phải nguồn chuẩn |
+| Review, kế hoạch, decision log | Ngoài `docs/`, chỉ tạo khi user yêu cầu | Không thay thế nguồn chuẩn |
 
 ### 16.7. Ranh giới trách nhiệm
 
 Tên file là phân rã đề xuất; **ranh giới trách nhiệm là yêu cầu**. Model artifact phải đi cùng tokenizer, chat template, base revision, schema version và config; trọng số đơn lẻ không đủ mô tả toàn pipeline.
 
-### 16.8. `distill/` là package standalone, `model/` là nơi chứa kết quả
+### 16.8. `distill/` hỗ trợ; `model/` sở hữu train và artifact
 
 | ID | Luật |
 |---|---|
-| **DL1** | `distill/` có `pyproject.toml` + dependency riêng; **có thể chuyển ra ngoài dự án** mà vẫn chạy. |
+| **DL1** | `distill/` là thư mục hỗ trợ của dự án; không yêu cầu standalone hoặc môi trường/dependency riêng. |
 | **DL2** | Đường dẫn project đọc từ `PROJECT_ROOT` (env) hoặc `--project`; **cấm** hardcode đường dẫn máy. |
-| **DL3** | Chỉ import `evaluation/` (public API) và `contracts/`; **cấm** import `runtime/` nội bộ hoặc code trong `model/`. |
-| **DL4** | Chỉ được ghi: `model/checkpoints/<run_id>/`, `model/manifests/<run_id>.json`, `data/datasets/`. Không ghi vào `runtime/`, `skills/`, `resources/`, `contracts/`. |
+| **DL3** | Được import/gọi `model/root/train.py`, `evaluation/` (public API) và `contracts/`; cấm import `runtime/` nội bộ. Runtime không import training. |
+| **DL4** | Distill ghi dataset/audit dữ liệu trong `data/datasets/`; gọi API model để model ghi `model/checkpoints/<run_id>/`, `model/manifests/<run_id>.json`, `model/exports/<run_id>/`. Không ghi vào source `runtime/`, `skills/`, `resources/`, `contracts/`. |
 | **DL5** | Layout checkpoint: `model/checkpoints/<run_id>/{weights.*, adapter/, optimizer.pt, tokenizer/, template.jinja, manifest.json}`. |
 | **DL6** | **Không commit** `model/checkpoints/*` và `model/exports/*`; **commit** `model/manifests/<run_id>.json` (nhỏ, cần cho tái lập). |
 | **DL7** | Export để deploy ghi vào `model/exports/<run_id>/`; rollback dùng đúng cặp `model_version` + `registry_version` trong manifest (HARNESS §3.5). |
@@ -887,14 +891,14 @@ Các invariant sau phải pass tất cả ca kiểm thử tương ứng trước
 
 ## 18. Trình tự triển khai
 
-1. **Contract v1.1** (`contracts/*.schema.json`) + Task Store + explicit router + fake tools + test isolation.
+1. Triển khai schema/fixture/test theo các phiên bản đã chốt tại HARNESS §3.4/§23 trước freeze; sau đó Task Store + explicit router + fake tools + test isolation. Cây thư mục là thiết kế dự kiến, không phải danh sách artifact đã tồn tại.
 2. **P1a–P1e** (xem [HARNESS.md](HARNESS.md) §20.2) với fake root: eventlog/commit/router → snapshot/validate/resolve → scheduler/locks/outbox → recovery/cancel → permissions/skills/memory/responses/auto-complete.
-3. **Skill + resource**: `compile_skills.py`, `resources.index.json`, `skills/_template`, `skill_created`.
-4. **P2-lite**: 100 scenario × 3 model để chốt ngưỡng sàn; ghi `release-criteria.md`.
+3. **Skill + resource**: compile_skills.py, resources.index.json, skills/_template và skill gốc validated. skill_created chỉ draft thông tin; agent tự tạo skill hoãn sang phiên bản sau.
+4. **P2-lite**: ghi release criteria sơ bộ trước benchmark; 100 scenario × 3 model trên pilot/dev để hiệu chỉnh, đóng băng trước PD7/release eval. Không điều chỉnh bằng held-out test.
 5. **PD0–PD9** (xem [RoadToDistillation.md](RoadToDistillation.md)): distill student, closed-loop eval, export, rollout.
 6. ASR/audio frontend, TTS và thử nghiệm real-time; tool MVP thật + regression suite.
 
-Thứ tự này thay cho trình tự 1.0: contract và Harness đi trước model, vì mọi lỗi đo được sau đó mới quy được về model.
+Thứ tự này thay cho trình tự 1.0: contract và Harness đi trước model để giảm lỗi nền. Test fake root không chứng minh mọi lỗi sau đó thuộc model; phải phân loại riêng model/retrieval/ASR/Harness/executor.
 
 ## 19. Nguồn kỹ thuật và quản lý thay đổi
 

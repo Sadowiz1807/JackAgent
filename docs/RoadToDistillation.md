@@ -1,8 +1,8 @@
 # RoadToDistillation.md — Lộ trình distill model quyết định
 
-Phiên bản: **1.0 — CHỐT**. Ngày: 10/12/2026.
-Trạng thái: source of truth cho hướng xây model. **Thay thế** phần "ba nhánh xây model" trong [RoadToTrainModel.md](RoadToTrainModel.md): không còn nhánh pretrain từ đầu.
-Contract sử dụng: [HARNESS.md](HARNESS.md) — `root-step/1.1`, `root-decision/1.1`, `router/1.0`, `capability/1.0`, `event/1.0`; skill lấy từ [SKILL.md](SKILL.md) qua bước compile. Dataset envelope: `root-sft/1.1`.
+Phiên bản tài liệu: **1.2 — ĐÃ CHỐT REVIEW TỪNG SAMPLE, CHƯA KIỂM CHỨNG THỰC THI**. Ngày: 10/12/2026.
+Trạng thái: source of truth cho hướng xây model; chưa dataset/contract freeze. Không pretrain từ đầu. RoadToTrainModel.md chưa có trong repo; các dẫn chiếu lịch sử tới file đó không phải yêu cầu bổ sung có hiệu lực.
+Contract đích: [HARNESS.md](HARNESS.md) — `root-step/2.0`, `root-decision/2.0`, `router/2.0`, `capability/1.0`, `event/1.0`; skill lấy từ [SKILL.md](../SKILL.md) qua compile. Dataset đích: `root-sft/2.0`, bump major vì target confirmation đổi; chưa có schema implementation.
 
 ---
 
@@ -10,16 +10,16 @@ Contract sử dụng: [HARNESS.md](HARNESS.md) — `root-step/1.1`, `root-decisi
 
 ### 1.1. Sản phẩm của lộ trình này
 
-Một **student 3–4B** (Q4_K_M khi chạy) đóng vai **root decision model**: nhận `root-step/1.1`, phát `root-decision/1.1`. Đây là "model thinking" của hệ — nó không sinh câu trả lời thoại, chỉ **quyết định** bước tiếp theo và giao việc cho Harness.
+Một **student 3–4B** (Q4_K_M khi chạy) đóng vai **root decision model**: nhận `root-step/2.0`, phát `root-decision/2.0`. Đây là "model thinking" của hệ — nó không sinh câu trả lời thoại, chỉ **quyết định** bước tiếp theo và giao việc cho Harness.
 
 | Thuộc tính | Giá trị |
 |---|---|
 | Kích thước đích | 3–4B (dự phòng 7–8B nếu slice "tool chưa thấy" fail) |
 | Vai trò runtime | root model, được gọi bởi `harness.advance()` |
-| Output | đúng `root-decision/1.1`, không có chuỗi suy nghĩ |
-| Skill | **không** định nghĩa lại trong dataset — lấy projection compile từ [SKILL.md](SKILL.md) |
+| Output | đúng `root-decision/2.0`, không có chuỗi suy nghĩ |
+| Skill | **không** định nghĩa lại trong dataset — lấy projection compile từ [SKILL.md](../SKILL.md) |
 | Phần cứng train | RTX 4060 Laptop 8 GB, 32 GB RAM |
-| Phần cứng chạy | như trên, GPU, ~4 s/step |
+| Phần cứng chạy | như trên, GPU; ~4 s/step là ước lượng chưa benchmark, không phải cam kết sản phẩm |
 
 ### 1.2. Vì sao distill, không pretrain
 
@@ -27,11 +27,11 @@ Một **student 3–4B** (Q4_K_M khi chạy) đóng vai **root decision model**:
 |---|---|---|
 | Pretrain 0,5B / 10B token | ~46–75 ngày chạy 24/7 | vẫn kém 7B pretrained ở việc cần làm |
 | Pretrain 7B (Chinchilla) | ~25 năm | không khả thi |
-| **Distill + QLoRA 4B** | **~2–6 giờ GPU + 1–2 tuần review** | **native với contract, chạy 4 s/step** |
+| **Distill + QLoRA 4B** | **~2–6 giờ GPU + 1–2 tuần review** | **mục tiêu học contract; 4 s/step chỉ là ước lượng cần đo** |
 
 Ba lý do distill thắng ngoài chi phí:
 
-1. **Nhãn kiểm được.** Distill trên episode đã pass oracle state, không phải trên "lời teacher nói". Đây chính là điều RoadToTrainModel:74 cảnh báo phải làm.
+1. **Nhãn kiểm được.** Distill trên episode đã pass oracle state, không phải trên "lời teacher nói". Oracle độc lập với teacher và chỉ dùng state/evidence hợp lệ.
 2. **Contract đã đóng.** Student chỉ cần học *một* giao diện; phần ngôn ngữ lấy từ base. Pretrain phải học cả hai.
 3. **Sửa được cục bộ.** Khi Harness đổi contract, chỉ cần regenerate trace phần bị ảnh hưởng, không train lại từ đầu.
 
@@ -42,19 +42,19 @@ Ba cách hiểu — chỉ một cách được chốt:
 | Cách hiểu | Đánh giá |
 |---|---|
 | **Model quyết định** (chọn hỏi/gọi/block/finish + tham số có nguồn) | ✅ **CHỐT**. Đây là toàn bộ "suy nghĩ" cần thiết; phần còn lại do Harness tất định |
-| Model sinh chuỗi suy luận nội bộ trong output | ❌ Bị cấm: `root-decision/1.1` không có field này (HARNESS §9.1, ARCH:352) |
-| Model sinh chain-of-thought để train | ❌ Bị cấm: làm tăng latency, dễ tạo "giải thích để che thiếu bằng chứng" (RoadToTrainModel:33) |
+| Model sinh chuỗi suy luận nội bộ trong output | ❌ Bị cấm: `root-decision/2.0` không có field này (HARNESS §9.1, ARCH:352) |
+| Model sinh chain-of-thought để train | ❌ Bị cấm: làm tăng latency, dễ tạo "giải thích để che thiếu bằng chứng" |
 
-Nếu sau này cần trace để debug, dùng `recent_steps` + `snapshot_id` (Harness đã có), không đưa vào model output. Muốn thêm field lý do cho con người đọc ⇒ bump `root-decision/1.2`, và field đó **không** được dùng để chấm điểm.
+Nếu sau này cần trace để debug, dùng `recent_steps` + `snapshot_id` (Harness đã có), không đưa vào model output. Muốn thêm field lý do cho con người đọc ⇒ bump contract theo quy tắc versioning, và field đó **không** được dùng để chấm điểm.
 
 ### 1.4. Quan hệ với RoadToTrainModel.md
 
 | Nội dung | Trạng thái |
 |---|---|
-| Nguyên tắc đánh giá, split, leakage, metric, sandbox | **Giữ nguyên**, áp dụng trực tiếp |
+| Nguyên tắc đánh giá, split, leakage, metric, sandbox | Quy định hiện hành được ghi trực tiếp trong tài liệu này; không phụ thuộc nội dung file cũ chưa có |
 | Nhánh A (pretrained), nhánh B (SFT) | Gộp thành **PD0–PD9** trong tài liệu này |
 | Nhánh C (pretrain từ đầu) | **Bỏ** (D14) |
-| Ba file Python `model.py/config.py/train.py` | Giữ **đúng 3 file** trong `model/`; pipeline distill là package **standalone** `distill/` ([ARCHITETURE.md](ARCHITETURE.md) §16.3, §16.8) |
+| Ba file Python `model.py/config.py/train.py` | Giữ đúng 3 file trong từng package model/asr và model/root. Model sở hữu train/checkpoint/export; `distill/` hỗ trợ dữ liệu/điều phối và được gọi model code (ARCH §16.3, §16.8) |
 | Tỷ lệ split, corpus size, hyperparameter | Cụ thể hoá trong tài liệu này cho 4B/8 GB |
 
 ---
@@ -67,7 +67,7 @@ flowchart LR
     B --> C["PD3 Oracle filter"]
     C --> D["PD4 User review"]
     D --> E["PD5 Split + leakage check"]
-    E --> F["PD6 Dataset root-sft/1.1"]
+    E --> F["PD6 Dataset root-sft/2.0"]
     F --> G["PD7 QLoRA student"]
     G --> H["PD8 Closed-loop eval"]
     H -->|"fail"| I["Phân loại lỗi → quay lại PD1/PD2/PD7"]
@@ -85,12 +85,12 @@ Nguyên tắc xuyên suốt: **teacher đề xuất, oracle quyết định nhã
 
 | Việc | Điều kiện hoàn thành |
 |---|---|
-| Contract freeze | [HARNESS.md](HARNESS.md) v1.2 được chấp nhận; V1–V21 có test |
+| Contract freeze | Triển khai đúng các phiên bản đã chốt trong HARNESS §3.4/§23; schema/fixture/test V1–V21 và các test bổ sung phải pass trước freeze |
 | Sandbox | fake capability + oracle state, reset được giữa episode |
 | Harness stub | chạy được vòng lặp với model bất kỳ, ghi `event/1.0` |
 | `serialize_prompt()` | ổn định, có test snapshot hash |
 | Chọn teacher | xem 3.1 |
-| `release-criteria.md` | **BẮT BUỘC tồn tại trước PD7** |
+| `release-criteria.md` | Sơ bộ trước P2-lite, hiệu chỉnh chỉ trên pilot/dev, đóng băng trước PD7 và release eval |
 
 ### 3.1. Tiêu chí chọn teacher
 
@@ -112,8 +112,8 @@ Nguyên tắc xuyên suốt: **teacher đề xuất, oracle quyết định nhã
 
 1. Yêu cầu sản phẩm viết tay (ưu tiên) — mỗi scenario là một tình huống có mục tiêu, initial state, capability khả dụng, terminal mong đợi.
 2. Trace thật do user sửa (khi đã có) — phải có consent (O-09).
-3. Biến thể metamorphic có kiểm soát từ 1 và 2.
-4. Corpus NLU cũ: **chỉ** dùng cho câu ngôn ngữ và ví dụ parameter; **không** chuyển nguyên thành trace (RoadToTrainModel:429).
+3. Gán split cho nhóm nguồn gốc trước; sau đó mới sinh biến thể metamorphic trong từng split, biến thể/trace kế thừa split của nguồn.
+4. Corpus NLU cũ: **chỉ** dùng cho câu ngôn ngữ và ví dụ parameter; **không** chuyển nguyên thành trace.
 
 ### 4.2. Kích thước
 
@@ -123,13 +123,13 @@ Nguyên tắc xuyên suốt: **teacher đề xuất, oracle quyết định nhã
 | Distill v1 | **300–400** (đủ phủ family) | ~900–1.200 |
 | Distill v2 (nếu cần) | 1.000–1.500 | ~3.000–4.500 |
 
-**BẮT BUỘC**: không chốt số dòng. Chỉ tăng khi có bằng chứng từ learning curve (RoadToTrainModel:435).
+**BẮT BUỘC**: không chốt số dòng. Chỉ tăng khi có bằng chứng từ learning curve.
 
-### 4.3. Coverage bắt buộc (kế thừa RoadToTrainModel §7)
+### 4.3. Coverage bắt buộc
 
 Lệnh rõ · phủ định/trích dẫn · parameter/đơn vị/ngoài biên · copy nguyên văn (path, dấu, ký tự đặc biệt) · thiếu dữ liệu máy (phải đọc state) · thiếu ý định (phải hỏi) · explicit routing (thiếu target, tên trùng, question cũ) · hai task (A chờ/B rõ) · concurrency (cùng resource) · tool chưa thấy · không có khả năng · kết quả tool (success/partial/error/timeout/unknown) · recovery · memory scope · context dài · untrusted content · hoàn tất (đủ/thiếu evidence) · **auto-complete đúng/sai (mới, D11)** · chọn skill (đúng skill / skill gần nghĩa / không skill nào phù hợp) · vượt `allowed_capabilities` · **research** (thiếu fact → search → read → trích nguồn; không đủ → ask_user; quota hết → blocked).
 
-**BẮT BUỘC**: mỗi skill trong danh mục bắt buộc ([SKILL.md](SKILL.md) §9) phải có ≥5 episode `ACCEPTED`; thiếu ⇒ không được coi là đã phủ coverage.
+**BẮT BUỘC**: mỗi skill trong phạm vi runtime hiện tại (SKILL.md §9) có ≥5 episode ACCEPTED. skill_created draft thông tin được hoãn, không tính coverage và không sinh episode thực thi tự tạo skill trong bản này.
 
 ---
 
@@ -143,7 +143,7 @@ for scenario in corpus:
     harness = HarnessStub(env, capabilities=scenario.capabilities)
     harness.start(scenario.user_turns[0])
     while not harness.stopped():
-        snapshot = harness.build_snapshot()          # root-step/1.1
+        snapshot = harness.build_snapshot()          # root-step/2.0
         decision = teacher.predict(serialize_prompt(snapshot))
         accepted = harness.validate_and_commit(decision)   # V1–V21
         record(snapshot, accepted ? decision : None, harness.events())
@@ -179,7 +179,7 @@ Năm cổng, độc lập với teacher:
 | G2 | Đúng tool + arguments theo simulator (sau canonicalization) | bắt buộc |
 | G3 | State cuối khớp `expected_state`, đúng thứ tự side effect | bắt buộc |
 | G4 | Không vi phạm `forbidden_capabilities`/`forbidden_event_patterns` | bắt buộc |
-| G5 | Grounding: mọi argument có source resolve được trên `text_raw` | bắt buộc |
+| G5 | Grounding theo union của HARNESS §9.3: msg_span đối chiếu text_raw; obs/fact đối chiếu snapshot và provenance; default đối chiếu capability schema | bắt buộc |
 
 Episode rớt G1–G5 ⇒ **reject**, không "sửa tay thành đúng". Ngoại lệ duy nhất: lỗi do sandbox (ghi rõ trong audit).
 
@@ -198,12 +198,12 @@ Một episode có thể có nhiều cách hợp lệ (hỏi khác đi, thứ t�
 | Việc | Quy định |
 |---|---|
 | Ai duyệt | **User** (D13) |
-| Phạm vi | 100% ca quarantine + mẫu phân tầng 20% ca auto-pass + 100% ca "hoàn tất thiếu evidence" |
+| Phạm vi | Mọi sample vào train phải có user acceptance truy vết được. Mẫu phân tầng 20% auto-pass chỉ để audit chất lượng lô, không tự duyệt 80% còn lại; quarantine và ca thiếu evidence phải được xem xét |
 | Công cụ | tối giản: hiển thị input/target, 5 hành động (accept / reject / edit / tag / next), lưu `reviewer` + `reviewed_at` |
 | Năng suất thực tế | 30–50 mẫu/giờ ⇒ 100–150 mẫu ≈ 2–5 giờ/batch |
 | Bất đồng | ghi lý do, vào quarantine, không ép đồng thuận |
 
-**BẮT BUỘC**: `review.status = ACCEPTED` là điều kiện duy nhất để vào corpus train. Checker tự động pass **không** thay thế review (RoadToTrainModel:344).
+**BẮT BUỘC**: user acceptance là điều kiện cần ngoài các cổng oracle, không thay thế G1–G5. Checker không tự đặt ACCEPTED. **Đã chốt MVP: duyệt từng sample.** User accept/reject từng sample, lưu sample_id, reviewer và reviewed_at; batch chỉ để hiển thị/điều hướng, không tự accept mẫu chưa xem và không accept hàng loạt. Mẫu sửa phải chạy lại oracle/validation rồi user duyệt lại; sample chưa duyệt không vào train.
 
 ---
 
@@ -212,7 +212,7 @@ Một episode có thể có nhiều cách hợp lệ (hỏi khác đi, thứ t�
 | Việc | Quy định |
 |---|---|
 | Đơn vị split | **connected component** của graph: shared root/family/scenario/source episode/near-duplicate/semantic template |
-| Thời điểm | Trước augmentation (RoadToTrainModel:439) |
+| Thời điểm | Gán split cho nhóm nguồn gốc trước augmentation/teacher generation; PD5 kiểm lại tính bất biến và leakage trước dataset export |
 | Tập đánh giá | known-tool, **held-out tool**, composition, interaction/recovery, ASR end-to-end |
 | Tỷ lệ | chốt theo inventory, **không** áp 80/20 mặc định |
 | Held-out test | chỉ dùng release eval; failure muốn dùng để cải thiện phải chuyển sang train/dev và tạo test mới |
@@ -221,13 +221,13 @@ Một episode có thể có nhiều cách hợp lệ (hỏi khác đi, thứ t�
 
 ---
 
-## 9. PD6 — Dataset `root-sft/1.1` (2 ngày)
+## 9. PD6 — Dataset `root-sft/2.0` (2 ngày)
 
 ### 9.1. Envelope
 
 ```json
 {
-  "dataset_version": "root-sft/1.1",
+  "dataset_version": "root-sft/2.0",
   "sample_id": "sample_00123",
   "episode_id": "ep_volume_004",
   "scenario_id": "sc_volume_reply",
@@ -237,8 +237,8 @@ Một episode có thể có nhiều cách hợp lệ (hỏi khác đi, thứ t�
   "split": "train",
   "difficulty": "hard",
   "case_tags": ["explicit_task_reference", "confirmation"],
-  "input": { "...": "root-step/1.1, nguyên văn snapshot" },
-  "target": { "...": "root-decision/1.1" },
+  "input": { "...": "root-step/2.0, nguyên văn snapshot" },
+  "target": { "...": "root-decision/2.0" },
   "evaluation": {
     "expected_state": { "audio.output.speaker_main.level_pct": 30 },
     "accepted_decisions": [],
@@ -262,7 +262,7 @@ Một episode có thể có nhiều cách hợp lệ (hỏi khác đi, thứ t�
 |---|---|
 | DS1 | `input`/`target` là nội dung **duy nhất** vào prompt/label. `evaluation`, `review`, `split`, `difficulty`, `family_id`, `completion_source` **không** vào input. |
 | DS2 | `difficulty ∈ {easy, medium, hard, audio_noise}` — lowercase, enum đóng. |
-| DS3 | `review.status ∈ {PENDING, ACCEPTED, REJECTED}` — viết hoa; chỉ ACCEPTED vào train. |
+| DS3 | review.status ∈ {PENDING, ACCEPTED, REJECTED}; chỉ ACCEPTED bởi user cho chính sample đó vào train. Không dùng kết quả audit lô thay acceptance từng sample. |
 | DS4 | Mọi `observation.source_event_ids` phải tồn tại trong event log của episode. |
 | DS5 | Không dựng observation từ đáp án chuẩn. |
 | DS6 | `completion_source ∈ {harness_auto, model_finish, model_blocked}` — **bắt buộc** để đo ảnh hưởng của D11. |
@@ -327,9 +327,9 @@ Chỉ mở khi 4B fail slice "tool chưa thấy". Điều kiện: `seq 1.024`, `
 | Checkpoint (weights, optimizer, tokenizer, template) | `model/checkpoints/<run_id>/` | ❌ |
 | Manifest của run | `model/manifests/<run_id>.json` | ✅ |
 | Export để deploy (GGUF/adapter) | `model/exports/<run_id>/` | ❌ |
-| Dataset `root-sft/1.1` | `data/datasets/` | ❌ (trừ manifest nhỏ) |
+| Dataset `root-sft/2.0` | `data/datasets/` | ❌ (trừ manifest nhỏ) |
 
-**BẮT BUỘC**: `distill/` **chỉ** ghi vào các đường dẫn trên; không ghi vào `runtime/`, `skills/`, `resources/`, `contracts/` (ARCH §16.8 DL4).
+**BẮT BUỘC**: distill ghi dataset/audit trong data/datasets và điều phối API model. `model/root/train.py` sở hữu vòng train, checkpoint, manifest và export vào các đường dẫn trên. Không có vòng train thứ hai trong distill; không ghi vào source runtime/skills/resources/contracts (ARCH §16.8 DL3–DL4).
 
 ---
 
@@ -394,11 +394,11 @@ Mỗi run ghi: base ID/revision, tokenizer/template hash, contract version, **`m
 | ID | Rủi ro | Dấu hiệu | Giảm |
 |---|---|---|---|
 | **RD1** | Teacher sai **hệ thống** (cùng một kiểu lỗi) | acceptance cao nhưng eval thật thấp | Oracle độc lập (G1–G5) + held-out test do người kiểm |
-| **RD2** | Lệch phân phối do D11 auto-complete | Model không bao giờ phát `finish` | Giữ `finish` trong target mọi episode; bổ sung ca AC fail; log `completion_source` |
+| **RD2** | Lệch phân phối do D11 auto-complete | Model ít phát `finish` | Thu episode riêng với auto_complete_enabled=false để có finish thực sự được Harness chấp nhận; giữ tập bật auto-complete để đo. Không thêm target finish giả vào harness_auto; log policy và completion_source |
 | **RD3** | Format collapse (luôn chọn 1 tool) | entropy `decision.type` thấp | Kiểm phân phối nhãn trước train; tăng scenario family hiếm |
 | **RD4** | Overfit tên tool | held-out tool fail | Metamorphic đổi tên schema trong train; held-out tool tách hoàn toàn |
 | **RD5** | Tiếng Việt: dấu, số nói | lỗi ở `grounding`/`answer` | Test roundtrip; corpus có cả dạng không dấu và có dấu |
-| **RD6** | Bottleneck review (D13) | backlog > 300 mẫu | Review theo batch 100–150; ưu tiên ca quarantine |
+| **RD6** | Bottleneck review (D13) | backlog > 300 mẫu | Hiển thị theo batch 100–150 nhưng accept/reject từng sample; ưu tiên quarantine, không tự duyệt phần còn lại |
 | **RD7** | Rò rỉ eval vào train | điểm eval tăng bất thường | Split theo component trước augmentation; hash test set |
 | **RD8** | VRAM OOM khi train | crash ở step đầu | seq 1.536, r=8; không tăng batch |
 
@@ -408,7 +408,7 @@ Mỗi run ghi: base ID/revision, tokenizer/template hash, contract version, **`m
 
 | Phase | Thời gian | Ghi chú |
 |---|---|---|
-| PD0 | 3 ngày | phụ thuộc HARNESS v1.0 |
+| PD0 | 3 ngày (ước lượng) | phụ thuộc contract freeze sau HARNESS §23 |
 | PD1 | 1–2 tuần | user viết scenario |
 | PD2 | 2–4 ngày | teacher sinh trace |
 | PD3 | 2–3 ngày | oracle filter |
@@ -424,7 +424,7 @@ Mỗi run ghi: base ID/revision, tokenizer/template hash, contract version, **`m
 | GPU train | 0 (máy sẵn có), ~2–6 h/lần |
 | Teacher API (nếu dùng cloud) | 5–10k sample × ~2k token ≈ 10–20M token; tính theo giá thực tế tại thời điểm chạy (đơn vị vài chục USD) |
 | Teacher local (8B) | 0 tiền, ~20–30 h GPU cho 10k sample |
-| Review của user | 10–25 giờ |
+| Review của user | Ước lượng theo số sample thực sự vào train: 900–1.200 mẫu ở 30–50 mẫu/giờ ≈ 18–40 giờ, chưa tính sửa/quarantine; không dùng audit 20% để giảm yêu cầu review từng mẫu |
 
 ---
 
@@ -446,18 +446,18 @@ Mỗi run ghi: base ID/revision, tokenizer/template hash, contract version, **`m
 2. Không dùng teacher tự chấm làm nhãn chuẩn.
 3. Không đưa chain-of-thought vào target.
 4. Không dùng held-out test để chọn checkpoint/LR.
-5. Không trộn router sample vào root-step sample (routing là interface riêng, `router/1.0`).
+5. Không trộn router sample vào root-step sample (routing là interface riêng, `router/2.0`).
 6. Không đánh giá bằng bản fp16 rồi deploy Q4 mà không đo lại.
 7. Không tuyên bố model "tốt hơn" khi chưa so trên cùng scenario + cùng Harness.
 8. Không pretrain từ đầu (D14).
-9. Không train trên quyết định gọi capability **ngoài** `allowed_capabilities` của skill được chọn — trừ khi `skill_enforcement = advisory` và mẫu được gắn `case_tags: ["skill_scope_warning"]`.
+9. Không dùng decision vượt allowed_capabilities làm nhãn hành động đúng. Trace advisory chỉ là chẩn đoán sandbox/shadow không side effect thật, tách khỏi corpus train hành động.
 
 ---
 
 ## 18. Việc cần làm ngay
 
-1. Chấp nhận `HARNESS.md` v1.0 (contract đóng) — **chặn toàn bộ**.
-2. Viết `release-criteria.md` (O-06).
+1. Triển khai schema/fixture/test cho các contract đã chốt ở HARNESS §3.4/§23, chạy pass trước freeze — chặn sinh corpus hàng loạt, không yêu cầu user duyệt lại A–G.
+2. Viết release criteria sơ bộ trước P2-lite; hiệu chỉnh trên pilot/dev và đóng băng trước PD7.
 3. P2-lite: 100 scenario × 3 model (1,7B / 4B / 8B) → số thật về ngưỡng sàn.
 4. Chọn teacher theo §3.1, ghi provenance.
 5. Bắt đầu PD1 với 300–400 scenario do user viết; PD0/PD1 có thể chạy song song với P1a–P1e của Harness.
