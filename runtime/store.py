@@ -214,6 +214,13 @@ CREATE TABLE IF NOT EXISTS resource_versions (
     revision INTEGER NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS resource_blocks (
+    resource_key TEXT PRIMARY KEY,
+    call_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 

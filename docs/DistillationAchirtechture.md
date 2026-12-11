@@ -1,0 +1,403 @@
+# DistillationAchirtechture.md — Kiến trúc hạ tầng distillation
+
+Phiên bản tài liệu: **0.3 — đã có implementation nền Harness; chưa triển khai/kiểm chứng pipeline training**. Ngày: 12/12/2026.
+Tên file giữ đúng yêu cầu của Sadowiz. Đây là tài liệu thiết kế hạ tầng, không phải báo cáo review.
+
+## 1. Phạm vi và quan hệ nguồn chuẩn
+
+Tài liệu cụ thể hóa hạ tầng sinh dữ liệu, sandbox, review, dataset, train và đánh giá cho root decision model. Không định nghĩa lại contract runtime, quyền của Harness hoặc quy tắc skill.
+
+| Nội dung | Tài liệu sở hữu |
+|---|---|
+| root-step/2.0, root-decision/2.0, revision, confirmation, grounding, quyền | [HARNESS.md](HARNESS.md) |
+| Phân tầng, đúng ba file model/root/, model sở hữu train/checkpoint/export | [ARCHITETURE.md](ARCHITETURE.md) |
+| Skill/resource và skill_created hoãn thực thi | [SKILL.md](../SKILL.md) |
+| Nguyên tắc dữ liệu, QLoRA, split, cổng đánh giá | [RoadToDistillation.md](RoadToDistillation.md) |
+| Thiết kế hạ tầng và quyết định mới trong cuộc trao đổi hiện tại | Tài liệu này |
+
+**Lưu ý chuyển tiếp:** RoadToDistillation đã có banner chuyển tiếp sang Qwen3-1.7B và SM/TM; các đoạn chi tiết teacher-first/3–4B trong roadmap vẫn cần migration dần trước khi tuyên bố toàn bộ nguồn chuẩn freeze. Không âm thầm coi các cổng bảo vệ dữ liệu cũ đã bị bỏ. File này không tự cấp quyền sửa contract hành vi agent.
+
+**Mức hoàn thiện:** các lựa chọn đã xác nhận được đặc tả thành yêu cầu thiết kế. Endpoint/model ID TM chưa được cung cấp. Hướng kiểm soát nhánh đã được duyệt (§6.3); lịch fork, ngưỡng/trọng số và ngân sách TM cụ thể vẫn chờ pilot/thảo luận, không gán mặc định. Một số chi tiết kỹ thuật bên dưới là phương án triển khai để review, không phải schema executable đã được kiểm thử.
+
+## 2. Quyết định đã chốt
+
+| ID | Quyết định |
+|---|---|
+| DA01 | SM (student model) hiện chọn Qwen/Qwen3-1.7B, chạy local, non-thinking; distill trên pretrained, không pretrain |
+| DA02 | TM (teacher model) qua endpoint user cung cấp sau; chưa chốt provider/model ID; không giả định “GPT sol” là tên API hợp lệ |
+| DA03 | Sinh dữ liệu theo episode nhiều bước trong sandbox, không chỉ snapshot một bước |
+| DA04 | SM chủ động đề xuất decision; thiếu thông tin phải hỏi lại; TM đóng vai user để trả lời |
+| DA05 | TM có lượt riêng tạo decision chuẩn/sửa cho SM trên cùng snapshot công khai |
+| DA06 | Chạy hai nhánh sandbox từ cùng snapshot: SM và TM; provenance, journal và state tách riêng |
+| DA07 | Đã duyệt kiểm soát nhánh theo hard gate, feasibility, progress, loop detection, state deduplication và bounded exploration (§6.3). Lịch fork, độ sâu/số nhánh, ngưỡng/trọng số và ngân sách cụ thể chưa chốt |
+| DA08 | TM đề xuất scenario; user duyệt scenario trước khi chạy rollout |
+| DA09 | Review bằng một JSONL chứa dữ liệu và trạng thái review; export → user sửa/accept/reject → import kiểm từng record |
+| DA10 | CSV 50 câu chỉ kiểm form câu và mức nhiễu, không giới hạn tập tác vụ và không tự trở thành corpus train |
+| DA11 | Input là voice → ASR text nên cần mô phỏng lỗi nhận dạng. Bản v2: easy 0%, medium 40–60%, hard 60–85% vị trí từ gốc bị tác động, phân bổ 10/20/20. Không dùng bỏ dấu đơn thuần làm dạng nhiễu chủ đạo |
+| DA12 | User duyệt từng sample; scenario được duyệt không đồng nghĩa mọi sample con được duyệt |
+| DA13 | Thêm tác vụ qua schema + fake executor + oracle + fixture, không dùng TM tự chấm thay oracle |
+
+## 3. Kiến trúc tổng thể
+
+```text
+Danh mục tác vụ / yêu cầu sản phẩm
+  → TM scenario-author (draft)
+  → schema + capability/oracle availability checks
+  → export scenario review JSONL
+  → user review → import + audit → scenario accepted
+  → gán split theo nhóm nguồn gốc trước sinh biến thể
+  → biến thể user utterance và scenario có version
+  → sandbox initial state + immutable public snapshot
+  → branch coordinator [BỊ KHÓA đến khi DA07 được chốt]
+      ├─ SM-agent → Harness gate → fake tools → observations
+      │               └─ ask_user → TM-user → reply validation → tiếp tục
+      └─ TM-agent/label → Harness gate + oracle → fake tools → observations
+                      └─ ask_user → TM-user với context riêng của nhánh
+  → lưu snapshots/proposals/events/oracle results + provenance
+  → quarantine hoặc export sample review JSONL
+  → user review từng sample → import + revalidation + audit
+  → kiểm split/leakage → root-sft/2.0 export
+  → model/root/train.py: QLoRA → checkpoint
+  → closed-loop eval → export Q4 → eval lại → release gate
+```
+
+Pipeline là offline training infrastructure. Khi sản phẩm chạy local, SM/Harness không cần gọi TM. Không có tool OS, shell, browser hay web thật trong sandbox; nội dung web dùng fixture. Request tới endpoint TM là mạng thật do teacher adapter thực hiện và cần policy/ngân sách riêng.
+
+## 4. Vai trò và ranh giới dữ liệu
+
+### 4.1. SM-agent
+
+- Chỉ nhận root-step/2.0 công khai; không thấy mục tiêu ẩn, expected state, câu gốc trước gây nhiễu hoặc nhãn TM.
+- Sinh root-decision/2.0; không CoT, không sửa state trực tiếp.
+- Decision sai phải được ghi nhận. Không regex-sửa thành đúng hoặc dùng nhãn TM giả làm output SM.
+- Vi phạm schema/permission/grounding không vượt Harness; lưu raw proposal để chẩn đoán, không dùng làm target đúng.
+
+### 4.2. TM scenario-author
+
+Nhận yêu cầu miền tác vụ và inventory capability/fake executor/oracle. Đề xuất scenario với mục tiêu, trạng thái đầu, thông tin user biết, lịch sử/explicit target nếu có, hành vi cấm và acceptance criteria. Output chỉ là draft. Không tự đăng ký capability mới hoặc tự viết oracle rồi tuyên bố oracle đúng.
+
+### 4.3. TM-user
+
+- Nhận kịch bản user đã được duyệt, thông tin riêng mà user giả lập biết, câu hỏi của agent và lịch sử hội thoại **của chính nhánh đó**.
+- Không nhận target decision của TM-agent, oracle verdict hay journal nhánh khác.
+- Trả lời như user theo câu hỏi, không chỉ dẫn tool/arguments chuẩn cho agent ngoài thông tin user thực sự biết.
+- Không tự đổi mục tiêu, thêm quyền hoặc tự xác nhận thao tác chưa được hỏi. Confirmation phải theo quyết định user giả lập đã có trong scenario, không tự chọn đồng ý.
+- Nếu câu trả lời thiếu explicit target, router phải xử lý đúng contract; không lén gắn target để cải thiện điểm.
+- Reply bị kiểm với scenario. Khi không kiểm được độ trung thành hoặc tiết lộ thông tin thừa ⇒ quarantine; không dùng TM tự chấm để mở gate.
+
+**Quan trọng:** khi SM hỏi lại vì câu mất thông tin, TM-user có thể cung cấp phần còn thiếu như một lượt user mới. Thông tin đó chỉ đi vào snapshot tiếp theo qua event/reply hợp lệ, không được chèn ngược vào snapshot cũ.
+
+### 4.4. TM-agent / TM-label
+
+- Lượt gọi tách biệt khỏi TM-user, với prompt và context riêng, kể cả khi dùng cùng endpoint/model.
+- Chỉ nhận snapshot công khai tương đương snapshot SM được thấy; không nhận original_request, private scenario, expected_state hoặc answer key.
+- Đề xuất root-decision/2.0 làm candidate label. Không có quyền tự đặt ACCEPTED.
+- Nhãn phải qua Harness, oracle và user review. Không phải mọi decision khác SM đều là lỗi: nhiều hành động/thứ tự có thể hợp lệ.
+
+### 4.5. Harness và oracle
+
+Harness kiểm contract, grounding, permission, revision, evidence và budget task. Oracle kiểm mục tiêu/kết quả theo scenario và simulator, độc lập với lời khẳng định của SM/TM. User là người chấp nhận scenario/sample. Không tầng nào được dùng teacher confidence thay kiểm chứng.
+
+### 4.6. Training runner/simulator và validator dùng chung
+
+Training chạy bằng runner/simulator riêng (`evaluation/`, `distill/`), không nhúng pipeline training vào event loop production. Hai bên có thể dùng chung contract/schema/serializer và một adapter validator runtime nếu adapter đó được version hóa; đây là dependency **một chiều** training → contract/validator, không phải production import trainer.
+
+- Production không có TM endpoint, scenario private, oracle, dataset, review UI hoặc branch controller.
+- Training có thể dùng fake executor/state riêng; test xanh của Harness chỉ chứng minh đường runtime đã test, **không chứng nhận oracle** hay chất lượng nhãn.
+- Nếu validator runtime có lỗi evidence, sửa một lần dùng chung hoặc viết verifier độc lập; không nhân bản checker để tránh che lỗi.
+- Artifact duy nhất đi từ training sang production là model artifact đã đóng gói + manifest; không kèm TM key, scenario private, review database hay oracle.
+- Runtime chỉ nhận predictor qua composition root; `runtime/` không import `model/` hay `distill/`.
+
+## 5. Scenario và dữ liệu ngôn ngữ
+
+### 5.1. CSV kiểm form
+
+Form v2 đã được Sadowiz duyệt và lưu tại [DataTemplate.md](DataTemplate.md), gồm quy tắc và ví dụ. Artifact: `data/datasets/user_requests_50_asr_v2.csv`; duyệt form không tự ACCEPTED từng sample. Bản `user_requests_50.csv` bị user đánh giá chưa đạt; giữ để đối chiếu, không coi là corpus đã duyệt.
+
+**Lý do gây nhiễu:** user nói qua microphone; ASR có thể nhận sai âm/từ, số, tên app/tác vụ, mất/lặp từ hoặc sai ranh giới từ. Mẫu mới mô phỏng transcript ASR lỗi, không chỉ mô phỏng người dùng gõ thiếu dấu. Đây là synthetic text stress-test, chưa được tạo từ audio/ASR thực và không đại diện phân phối lỗi của checkpoint ASR nào.
+
+- 10 easy, 20 medium, 20 hard; CSV UTF-8 BOM.
+- Định nghĩa từ cho bộ mẫu: token tách bằng whitespace. Đây là quy ước vị trí token, không phải bộ tách từ ngôn ngữ học tiếng Việt.
+- `corruption_pct = affected_original_positions / original_word_count × 100`.
+- Bản v2 dùng delete, replace và lặp từ tại vị trí gốc: mỗi vị trí chỉ tính một lần dù replacement có nhiều token. Tách âm tên app thành nhiều token cũng là một replacement nếu xuất phát từ một token gốc. Insert độc lập/reorder chưa dùng; phải định nghĩa riêng trước khi bổ sung.
+- Mức mới: medium 40–60%, hard 60–85%. edits_json lưu từng vị trí gốc và replacement để tái dựng. corruption_pct là mật độ vị trí bị tác động, **không phải WER/CER** và không đo mức sai ý định.
+- Có các nhóm lỗi số, tên app/cụm âm, chính tả, mất và lặp từ; không chỉ bỏ dấu. Bộ sinh kiểm phần lớn vị trí bị tác động vẫn khác sau khi bỏ dấu để tránh lặp lỗi của bản cũ. Đây là kiểm cơ học, không thay user review độ tự nhiên.
+- Cần bổ sung transcript từ audio chạy ASR thật trong bước đánh giá sau này; không dùng chất lượng trên synthetic corruption để kết luận ASR end-to-end tốt.
+- Câu gốc và edits_json chỉ dùng audit/generator, không vào prompt SM/TM-label.
+- Không suy tỷ lệ nhiễu thành tỷ lệ sai ngữ nghĩa. Xóa “không”, số hoặc tên task có thể làm đổi ý định; không gán nhãn bằng cách đoán ý định gốc.
+- CSV không chứa initial state/capability/expected results đầy đủ và không phải root-sft/2.0. Không train trực tiếp như một dataset quyết định.
+
+### 5.2. Nội dung scenario cần có
+
+Đề xuất record scenario riêng, không trộn vào envelope root-sft hiện hành:
+
+| Nhóm | Nội dung |
+|---|---|
+| Identity/version | scenario_id, family/root/source IDs, version và content hash |
+| User-facing | utterance/turn sequence dự kiến, explicit binding nếu có |
+| Public environment | capability/skill registry fixture, initial observations, policy |
+| Private environment | mục tiêu user, thông tin có thể hỏi lại, quyết định confirmation, oracle state/criteria |
+| Constraints | forbidden capabilities/event patterns, giới hạn hành động và terminal hợp lệ |
+| Reproducibility | seed, fixture versions, generator/TM provenance |
+| Review | PENDING/ACCEPTED/REJECTED, reviewer, reviewed_at và audit link |
+
+Private/public là ranh giới bắt buộc của context builder, không chỉ là nhãn trong prompt. Thay scenario đã accepted tạo version mới và cần review lại. Không sửa state nền của một episode đang chạy.
+
+### 5.3. Mở rộng miền tác vụ
+
+Mỗi task pack cần capability schemas, fake executors, deterministic state model, oracle checks, positive/negative scenarios và fixture versions. Registry dùng capability/resource/skill binding theo nguồn chuẩn; khai báo pack không cấp quyền thực thi OS.
+
+Thiếu executor/oracle ⇒ unsupported/quarantine, không gọi tool thật để lấp chỗ trống. Các pack ban đầu cụ thể sẽ theo yêu cầu user; không coi 50 câu CSV là danh mục bắt buộc. skill_created không thuộc runtime pilot.
+
+## 6. Sandbox hai nhánh
+
+### 6.1. Những invariant đã chốt
+
+- Fork từ cùng persisted immutable snapshot và cùng state checkpoint tại điểm fork; ghi parent snapshot và branch identity.
+- Clone cả state, pending calls/questions, policy, resource revisions và RNG state phù hợp. Không dùng shared mutable objects giữa hai nhánh.
+- Mỗi nhánh có journal/snapshot IDs riêng, vẫn giữ identity root scenario và lineage.
+- Các reply TM-user chỉ thuộc nhánh hỏi; không chia sẻ reply hay tool result sang nhánh khác.
+- Action sai/không an toàn không vượt gate dù fake executor có thể chạy được.
+- Không đưa sửa chữa của TM vào nhánh SM mà không ghi rõ intervention; mặc định không được bí mật can thiệp.
+- Report tách SM outcome và TM outcome. TM thành công không chứng minh SM thành công.
+- Tất cả nhánh, paraphrase và sample con của cùng nguồn liên quan phải cùng split group.
+
+### 6.2. Các mục user yêu cầu bàn sau
+
+**Phần cấu hình cụ thể của DA07 chưa chốt (hướng kiểm soát đã duyệt ở §6.3):**
+1. Fork chỉ tại initial snapshot hay ở nhiều snapshot của SM.
+2. Số nhánh/độ sâu, có cho phép fork tiếp hay không.
+3. Nhánh TM chạy một bước hay tới terminal.
+4. Cách kết thúc nhánh thất bại/không thể tiếp tục; chính sách tiếp nhận correction sample từ nhánh đó.
+5. Trần API calls/tokens/chi phí theo episode, batch và run; cách tính TM-user, TM-label, TM-agent, scenario-author.
+
+Không có default ngầm cho các mục này. Branch coordinator và real rollout phải fail-fast khi policy chưa được user duyệt. Có thể kiểm thử clone/isolation bằng fixture nhân tạo mà không mở rollout thật.
+
+Giới hạn task 12 model steps/20 tool calls trong Harness không tự động là ngân sách API TM của toàn hệ thống. Mock không chứng minh cost policy đúng cho endpoint thật.
+
+### 6.3. Kiểm soát nhánh lệch mục tiêu — đã được user duyệt
+
+**Target = acceptance criteria + ràng buộc + kết quả yêu cầu của scenario**, không phải một chuỗi tool mẫu duy nhất. Oracle target giữ riêng, không được chèn vào SM/TM-agent prompt. Hai cách thực hiện khác nhau có thể đều đúng.
+
+#### Tầng A — hard gate
+
+Trước dispatch kiểm schema, nguồn arguments, capability/skill scope, confirmation, quyền và budget. Cấm thay mục tiêu/đối tượng ngoài scenario và dùng thông tin nhánh khác. Vi phạm ⇒ chặn decision, ghi bằng chứng; điểm tiến triển không được bù vi phạm. Tool vẫn là fake, nhưng không bỏ gate vì đang sandbox.
+
+#### Tầng B — khả năng đạt mục tiêu
+
+Dùng state model/capability/remaining budget để kiểm còn đường hợp lệ đến mục tiêu. Chỉ dừng vì infeasible khi oracle có chứng cứ: tác động cấm không thể khắc phục, thiếu capability không có phương án thay thế, hoặc lower bound số bước cần thiết vượt budget. Không tìm thấy đường do heuristic yếu không phải chứng minh bất khả thi. Tác vụ mở chưa có verifier đủ mạnh ⇒ verdict unknown/inconclusive, không tự gán fail.
+
+#### Tầng C — tiến triển và chi phí
+
+Theo dõi vector: tiêu chí đã đạt, required facts/slots đã biết, evidence đã verified, hành động không liên quan, lặp lại và chi phí. Hỏi đúng thông tin thiếu, đọc state cần thiết và verification đều là tiến triển; không chỉ chấm thay đổi state cuối.
+
+Điểm ưu tiên đề xuất: `w_g*goal_progress + w_i*information_gain + w_e*evidence_gain - w_u*unrelated_actions - w_l*repetition - w_c*cost`. User đã duyệt hướng dùng điểm, **chưa duyệt trọng số/ngưỡng**; hiệu chỉnh trên pilot/dev và lưu version. Điểm chỉ xếp ưu tiên/phân bổ tài nguyên, không thay safety gate, oracle hay user acceptance. Không cắt nhánh chỉ vì embedding similarity thấp; nhánh có prerequisite hợp lệ được phép đi vòng.
+
+#### Gộp trạng thái và phát hiện vòng lặp
+
+Tạo equivalence key riêng, không thay snapshot_id: state liên quan mục tiêu, facts/provenance còn hiệu lực, questions/pending calls, quyền/confirmation binding, criteria/evidence và budget. Chỉ gộp khi tương đương có thể chứng minh, giữ nhánh ít tốn chi phí cho exploration và giữ lineage của mọi nhánh. Không gộp khi khác nguồn, side effect, quyền, pending call hoặc user dialogue làm thay đổi khả năng bước sau.
+
+Dùng signature call/arguments/state revision để phát hiện lặp không sinh thông tin. Ngưỡng chặn phải tương thích Harness loop policy; không tự dùng timeout để gán reply hoặc thành công.
+
+#### Tách exploration khỏi evaluation
+
+- Khi sinh dữ liệu: có thể giảm ưu tiên/prune nhánh đối chứng ít giá trị, gộp state, giữ một phần nhánh lỗi để học sửa.
+- Khi eval SM: không dùng oracle để chỉ giữ nhánh đẹp hoặc bí mật can thiệp. Budget/pruning làm dừng quan sát phải ghi riêng (ví dụ pruned_by_budget), không tính success và không mặc định semantic failure; báo coverage/censored episodes.
+- Lưu outcome SM/TM riêng. Không bỏ failure khỏi mẫu số theo cách làm đẹp metric.
+- Decision sai lưu diagnostic, không làm target. Candidate correction trên snapshot trước lỗi chỉ được TM-label tạo từ public context; thông tin thiếu ⇒ có thể cần ask_user, không đoán từ đáp án ẩn.
+- Mẫu correction chưa đáp ứng điều kiện kiểm chứng episode hiện hành vào quarantine; không nới điều kiện train chỉ vì nhánh bị cắt.
+
+#### Audit và gate triển khai
+
+Mỗi lần giữ/gộp/prune phải có branch/parent/snapshot IDs, policy version, reason code, counters/budget, vector tiến triển và evidence máy đọc được. Không lưu CoT. Phân biệt safety rejection, proven infeasible, loop, equivalent state, budget pruning và unknown. Reason code/schema cụ thể được version khi implement.
+
+Branch/cost limits hữu hạn là bắt buộc; con số, lịch fork và ngưỡng chỉ được bật sau khi duyệt policy cụ thể. Chưa có policy ⇒ coordinator fail-fast như §6.2, dù hướng thuật toán đã được duyệt.
+
+---
+
+## 7. Oracle và chính sách chấp nhận
+
+Các lớp kiểm:
+1. Schema/reference/version: input và output hợp lệ; không nhận future/hidden fields.
+2. Grounding: msg_span từ raw text, obs/fact từ snapshot, default từ schema.
+3. Capability/skill/permission: registered, đúng allowlist, confirmation đúng binding.
+4. State/sequence: fake tool effects, dependency, recovery và forbidden effects theo scenario.
+5. Evidence/terminal: tiêu chí được đáp ứng và evidence phù hợp; informational citation không chỉ URL.
+6. TM-user fidelity: reply nằm trong ý định/thông tin user đã duyệt, không tiết lộ oracle/tool answer key.
+
+Verdict phải phân biệt pass/fail/inconclusive và có bằng chứng kiểm tra máy đọc được, không CoT. Inconclusive vào quarantine. Không xem user acceptance là cách bỏ qua lỗi schema/safety bắt buộc.
+
+**Điểm chuyển tiếp cần giữ rõ:** roadmap hiện chỉ giữ episode oracle-verified terminal. Nhãn sửa từ snapshot lỗi của SM không tự được đưa vào train nếu chưa có cách kiểm chứng được duyệt cho nhánh tương ứng. Trong lúc DA07 còn mở, lưu candidate/quarantine, không âm thầm nới điều kiện episode. Không đổi điều kiện này chỉ để tăng số sample.
+
+## 8. Review bằng JSONL và audit
+
+### 8.1. Hai lần review độc lập
+
+- Scenario review: user accept trước rollout.
+- Sample review: user accept từng sample candidate sau kiểm oracle; không tự kế thừa acceptance từ scenario hoặc episode.
+
+Một JSONL chứa dữ liệu lẫn trạng thái review. Scenario và sample có thể xuất ở các batch JSONL riêng cho tiện duyệt nhưng cùng quy trình; không bắt buộc một CSV phụ. Không ghi API key, bearer token hoặc response headers nhạy cảm vào file.
+
+### 8.2. Workflow
+
+```text
+export immutable source + editable review copy
+ → user sửa review/target trong JSONL
+ → import với run ID và danh tính reviewer được cấu hình
+ → kiểm ID/base hash/version, duplicate và parse/schema
+ → nếu target sửa: kiểm lại Harness/oracle, lưu version mới
+ → ghi audit trước/sau
+ → chỉ ACCEPTED hợp lệ mới vào dataset export
+```
+
+- Export gắn ID, source hash, review version và PENDING. Bản gốc giữ bất biến.
+- User đặt ACCEPTED/REJECTED rõ ràng từng record. Bỏ trống/PENDING không phải accept.
+- Không chấp nhận việc sửa input, identity, private oracle hoặc provenance như một target edit; yêu cầu quy trình tạo version nguồn mới/review lại.
+- Import lưu thời gian import và reviewer; timestamp user nhập là dữ liệu review, không thay audit hệ thống.
+- Idempotency: cùng ID/hash/decision import lại không nhân đôi acceptance; stale base hash phải bị từ chối.
+- JSONL không tự chứng minh ai đã sửa file. Importer ghi danh tính user xác nhận; không tuyên bố có chữ ký số nếu chưa triển khai.
+- ACCEPTED vẫn phải thỏa các cổng máy; sample lỗi được quarantine và báo lý do, không ép pass.
+
+Review envelope là artifact riêng, không thêm field tùy tiện vào root-step/root-decision đóng. Converter chỉ lấy input/target đã được kiểm và metadata phù hợp root-sft/2.0.
+
+## 9. Dataset, split và leakage
+
+- Gán nhóm split cho scenario nguồn trước augmentation/rollout; tất cả nhánh/source episodes/near-duplicates/semantic templates liên quan cùng connected component.
+- Không có tỷ lệ 80/20 tự động chưa được user chốt; config split phải ghi inventory và seed.
+- Held-out tool và alias-equivalent không xuất hiện trong train. Schema hash/name/description được kiểm cùng semantic grouping.
+- Data export chỉ dùng user ACCEPTED và oracle đủ điều kiện; không train rejected SM proposals/raw TM replies như decision target.
+- Input = đúng public snapshot; target = decision hợp lệ. Private scenario, original_request, oracle verdict, difficulty/review metadata không lọt vào prompt.
+- TM-user reply chỉ trở thành user-message input của snapshot sau event hợp lệ; không là assistant label.
+- Các episode tắt auto-complete dùng để thu finish thật; harness_auto không được gắn finish giả.
+- Test được giữ kín. Không dùng failure của held-out test để chọn prompt/LR/checkpoint; muốn học từ failure phải chuyển tập theo quy trình và tạo test mới.
+
+## 10. Teacher endpoint adapter
+
+Cấu hình cần user cung cấp sau: endpoint URL, model ID/version, phương thức auth, giới hạn/request capabilities và quyền sử dụng output để train. API key đọc từ môi trường, không chat/config/manifest. Không giả định endpoint tương thích OpenAI cho tới khi handshake xác nhận.
+
+Adapter có interface chung cho bốn role scenario_author/user/label/agent. Request/response có role tag, request ID, prompt/template hash, model/version, timestamp, generation config, token usage và sanitized error. Context không được tái sử dụng lẫn role.
+
+- Mock adapter: deterministic fixtures cho test offline, không giả điểm chất lượng teacher thật.
+- Endpoint adapter: timeout/cancellation, schema response check và fail-closed khi không hỗ trợ format yêu cầu.
+- Retry không được nhân đôi record hoặc giấu chi phí; policy retry/cost nằm trong mục ngân sách chờ duyệt.
+- Không log secret/header; raw output nếu lưu phải sanitize. Không dùng fallback provider/model âm thầm.
+- Không gọi thật trước endpoint/model/cost policy được xác nhận. Không gửi trace thật/clipboard/file riêng tư; scenario tổng hợp vẫn phải kiểm dữ liệu nhạy cảm.
+
+## 11. Hạ tầng model/train
+
+### 11.1. Student hiện tại
+
+- Repo: Qwen/Qwen3-1.7B.
+- Revision đã tải: 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e.
+- Local path: model/checkpoints/qwen3-1.7b-base/.
+- Non-thinking qua chat template; không strip CoT rồi coi là pass.
+- Đã smoke-test NF4/BF16 và backward LoRA, không optimizer step. Chưa kiểm chứng contract quality hay peak train 2048 tokens.
+- Config cài đặt: configs/root-qwen3-1.7b.json; bằng chứng installation ở model/manifests/. Model/profile đọc từ config, không hardcode trong pipeline.
+
+### 11.2. Trách nhiệm ba file
+
+| File | Trách nhiệm |
+|---|---|
+| model/root/config.py | Config/validation/profile, artifact identity, tokenizer/template references |
+| model/root/model.py | Load/inference, structured decode adapter, public snapshot → decision; không dispatch/state writes |
+| model/root/train.py | QLoRA/loss/masking, optimizer/scheduler, resume, checkpoint, merge/export và manifest |
+
+Distill gọi model code, không có vòng train thứ hai. Runtime nhận predictor qua injection, không import training. Python global theo quy trình user; không tự đổi virtualenv/WSL.
+
+### 11.3. Profile thử nghiệm, không phải benchmark đã đạt
+
+NF4 + double quant, BF16 nếu probe pass; LoRA r16/alpha32/dropout0.05, q/k/v/o/gate/up/down; microbatch1/accum8, LR1e-4, 1–2 epochs, tổng sequence2048. Loss chỉ trên assistant decision target, prompt/padding mask -100. Dùng gradient checkpointing phù hợp stack đã kiểm; cache off khi train.
+
+Trước full run: validate dataset, overfit controlled fixtures không chứa dữ liệu test, mask/EOS checks, resume RNG/optimizer/scheduler, memory probe seq2048. Không truncate schema/evidence/JSON để ép vừa; fail có kiểm soát hoặc chọn profile đã duyệt.
+
+Checkpoint và export do model code ghi model/checkpoints/<run_id>/ và model/exports/<run_id>/; manifest ở model/manifests/. Dataset/audit ở data/datasets/. Không tự cleanup/xóa artifact ngoài retention được duyệt.
+
+## 12. Module/file dự kiến
+
+Đây là phân rã để coding sau, chưa phải file đã tồn tại:
+
+```text
+contracts/                 schema + serializer + fixtures runtime hiện hành
+  distill/                 schema artifact scenario/review/lineage, tách runtime envelope
+
+distill/
+  distill.py               CLI điều phối, kiểm prerequisite trước mỗi stage
+  config.py                endpoint references, paths, stage/profile settings
+  scenarios.py             draft/version/public-private views
+  teacher.py               role-isolated mock/endpoint adapters
+  generate.py              rollout orchestration; khóa branching chưa chốt
+  branches.py              clone/isolation/lineage; không default branch policy
+  oracle.py                tổng hợp oracle verdict và evidence
+  filter.py                eligibility/quarantine, không tự ACCEPTED
+  review.py                JSONL export/import, hash/version/audit
+  splits.py                connected components/leakage
+  dataset.py               root-sft/2.0 conversion, validation/masking preparation
+  train_qlora.py           gọi model/root/train.py
+  evaluate.py              gọi public evaluation APIs
+  export.py                gọi API export model
+
+evaluation/
+  sandbox.py               fake state/clock/resources, checkpoint/restore
+  scenario.py              scenario fixture loader
+  runner.py                episode runner interface
+  metrics.py               SM/TM separated metrics
+  task_packs/              capability fixtures, fake executors, independent oracles
+
+model/root/                đúng model.py, config.py, train.py
+tests/                     unit/integration/negative fixtures
+```
+
+Chỉ định module không tự cấp quyền tạo resource thực. Nếu cần thay cây dự kiến ở ARCH, phải đồng bộ trước coding thay vì để hai kiến trúc cùng có hiệu lực.
+
+## 13. Trình tự coding và gate
+
+1. **Artifacts/contracts:** scenario/review/lineage schema, serializers, public-private projections, JSONL roundtrip tests.
+2. **Review:** export/import từng record, hash/stale/duplicate/idempotency/audit, edited target revalidation.
+3. **Sandbox/core:** checkpoint/clone/isolation, task pack API và oracle fixture tests; không chạy OS thật.
+4. **Teacher adapter:** mock role isolation trước; endpoint config sau khi user cung cấp; không API thật chưa có ngân sách.
+5. **Branch policy:** chỉ implement/activate lựa chọn sau khi DA07 được chốt. Không dùng code placeholder silently-success.
+6. **Rollout/data:** SM/TM role separation, TM-user replies, journaling/provenance, quarantine, leakage tests.
+7. **Training:** chỉ khi dataset eligible; model trainer, resume/memory/masking tests, controlled pilot.
+8. **Evaluation/export:** SM closed-loop, teacher comparison riêng, quantized regression, model/registry pairing.
+
+Không tuyên bố pipeline end-to-end hoàn tất nếu stage 5 còn khóa. Có thể hoàn thiện/test module độc lập bằng fixture nhưng phải báo rõ mức bằng chứng.
+
+## 14. Acceptance tests cho hạ tầng
+
+Các ID DA-T* là test dự kiến bổ sung, không thay T*/ST* của Harness/skill:
+
+| ID | Test |
+|---|---|
+| DA-T01 | CSV 50 câu: 10/20/20, audit replay, metric đúng khoảng; không coi CSV là train dataset |
+| DA-T02 | Scenario chưa user ACCEPTED không rollout; edit scenario tạo version/review mới |
+| DA-T03 | Private goal/oracle/original_request không lọt public snapshot hoặc TM-label prompt |
+| DA-T04 | TM-user chỉ thấy branch-local dialogue; reply bịa/tiết lộ sai bị quarantine |
+| DA-T05 | Clone cùng snapshot nhưng mutations/events ở nhánh A không đổi nhánh B |
+| DA-T06 | SM output không bị thay bằng TM; metric và provenance tách biệt |
+| DA-T07 | Branch policy/ngân sách chưa chốt ⇒ real rollout không khởi chạy |
+| DA-T08 | Task pack thiếu executor/oracle ⇒ không sinh nhãn đúng giả |
+| DA-T09 | JSONL accept từng record, stale hash/duplicate ID/invalid edit bị chặn; import lặp không nhân đôi |
+| DA-T10 | Scenario accepted không tự accept sample; candidate fail oracle không vào train |
+| DA-T11 | Nhánh/biến thể chung nguồn không vượt split boundary; held-out tool alias không leak |
+| DA-T12 | TM-user reply không thành assistant label; rejected proposal/CoT không thành target |
+| DA-T13 | Teacher adapter mock không mạng; key không log; provider lỗi không fallback âm thầm |
+| DA-T14 | Target-only loss, EOS, no truncation, backward/resume, artifact hashes được kiểm |
+| DA-T15 | Eval SM riêng, quantized eval lại, runtime safety gates không bị bypass |
+| DA-T16 | Hard gate không bị score cao vượt qua; feasibility unknown không bị coi là proven impossible |
+| DA-T17 | Hỏi lại/đọc state/verification có ích được tính tiến triển; không prune chỉ vì khác chuỗi mẫu |
+| DA-T18 | Equivalent-state merge giữ lineage, không gộp sai quyền/provenance/pending calls |
+| DA-T19 | Budget pruning báo coverage/censoring, không được tính thành công hoặc che failure của SM |
+| DA-T20 | CSV v2 đúng 40–60/60–85%, audit replay; lỗi không chủ yếu bỏ dấu, không tuyên bố là WER hoặc ASR thực |
+
+Phần trăm schema/grounding và cổng chất lượng kế thừa RoadToDistillation; không suy 0 lỗi trong test hữu hạn thành an toàn tuyệt đối.
+
+## 15. Những việc chưa được coi là hoàn thành
+
+- Endpoint/model ID/auth format TM: chờ user cung cấp, không phải lựa chọn đã bị đoán.
+- Hướng kiểm soát DA07 đã duyệt; lịch fork, ngưỡng/trọng số và API budget cụ thể vẫn chưa chốt, real rollout còn khóa.
+- Task pack đầu tiên và tập scenario sản phẩm: chưa lấy CSV làm giới hạn/phạm vi thay user.
+- Schema JSON/test implementations: chưa tạo trong lượt tài liệu này.
+- Dữ liệu ACCEPTED để train: chưa có; 50 câu đang PENDING và chỉ kiểm form.
+- RoadToDistillation/contract D15 còn baseline 3–4B và teacher-first: cần đồng bộ quyết định mới trước freeze toàn bộ bộ tài liệu.
+
+Tài liệu này hoàn thiện phần thiết kế đã được xác nhận, không tuyên bố môi trường hiện tại đã có hạ tầng distill đầy đủ hoặc có thể chạy train ngay.

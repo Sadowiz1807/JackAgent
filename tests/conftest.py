@@ -27,6 +27,7 @@ DEFAULT_CRITERIA = [
         "required": True,
         "kind": "action_state",
         "verification": "readback",
+        "verifier": {"kind": "observation_provenance"},
     }
 ]
 
@@ -129,7 +130,7 @@ class Rig:
         return self.store.log.for_task(task_id)
 
 
-def build_rig(project: Path, *, config_overrides: Mapping[str, Any] | None = None, root: QueueRoot | None = None) -> Rig:
+def build_rig(project: Path, *, config_overrides: Mapping[str, Any] | None = None, root: QueueRoot | None = None, token_counter=None) -> Rig:
     config = load_config(None, project)
     config["resources"]["mode"] = "fake"
     config["model"]["model_version"] = "test-root/1.0.0"
@@ -150,6 +151,7 @@ def build_rig(project: Path, *, config_overrides: Mapping[str, Any] | None = Non
         config=config,
         predictor=predictor,
         project_root=str(project),
+        token_counter=token_counter,
     )
     return Rig(project, config, store, registry, store.clock, predictor, harness)
 

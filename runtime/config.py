@@ -29,6 +29,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "scheduler": {"lease_ttl_s": 30, "executor_workers": 4, "max_parallel_calls": 1},
     "resources": {"mode": "real"},
+    "security": {"granted_permission_scopes": None},
+    "recovery": {"expire_confirmations_on_start": True},
     "skills_top_k": 8,
 }
 
@@ -78,8 +80,15 @@ def validate_config(config: Mapping[str, Any]) -> None:
         raise error("schema_invalid", "model.model_version required")
     if int(config["model"]["context_limit_tokens"]) < 256:
         raise error("schema_invalid", "context_limit_tokens too small")
+    if int(config["model"]["max_new_tokens"]) >= int(config["model"]["context_limit_tokens"]):
+        raise error("schema_invalid", "model.max_new_tokens must be smaller than context_limit_tokens")
     if config["resources"]["mode"] not in {"real", "fake"}:
         raise error("schema_invalid", "resources.mode must be real or fake")
+    scopes = config["security"]["granted_permission_scopes"]
+    if scopes is not None and (not isinstance(scopes, list) or not all(isinstance(item, str) for item in scopes)):
+        raise error("schema_invalid", "security.granted_permission_scopes must be null or list[str]")
+    if not isinstance(config["recovery"]["expire_confirmations_on_start"], bool):
+        raise error("schema_invalid", "recovery.expire_confirmations_on_start must be boolean")
     for key in ("lease_ttl_s", "executor_workers", "max_parallel_calls"):
         if int(config["scheduler"][key]) < 1:
             raise error("schema_invalid", f"scheduler.{key} must be >= 1")

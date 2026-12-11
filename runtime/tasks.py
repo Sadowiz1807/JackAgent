@@ -42,8 +42,8 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     "RUNNING": frozenset({"READY", "WAITING_TOOL", "WAITING_USER", "BLOCKED", "COMPLETED", "FAILED", "CANCELLING"}),
     "WAITING_TOOL": frozenset({"READY", "RUNNING", "WAITING_USER", "BLOCKED", "COMPLETED", "FAILED", "RECOVERING", "CANCELLING", "CANCELLED"}),
     "WAITING_USER": frozenset({"READY", "RUNNING", "WAITING_TOOL", "BLOCKED", "CANCELLED", "FAILED"}),
-    "BLOCKED": frozenset({"READY", "RUNNING", "WAITING_USER", "CANCELLED", "FAILED"}),
-    "RECOVERING": frozenset({"READY", "WAITING_USER", "BLOCKED", "FAILED", "CANCELLED", "COMPLETED"}),
+    "BLOCKED": frozenset({"READY", "RUNNING", "WAITING_USER", "RECOVERING", "CANCELLED", "FAILED"}),
+    "RECOVERING": frozenset({"READY", "WAITING_USER", "WAITING_TOOL", "BLOCKED", "FAILED", "CANCELLED", "COMPLETED"}),
     "CANCELLING": frozenset({"CANCELLED", "FAILED"}),
     "COMPLETED": frozenset(),
     "FAILED": frozenset(),
@@ -309,6 +309,7 @@ class TaskStore:
                 "cancelled": "CANCELLED",
                 "skipped": "SKIPPED",
                 "stop_requested": "STOP_REQUESTED",
+                "stopped": "STOPPED",
             }.get(result_status, "FAILED")
             conn.execute(
                 "UPDATE steps SET status = ?, result_ref = ? WHERE step_id = ?",

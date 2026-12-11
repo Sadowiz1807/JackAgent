@@ -115,7 +115,7 @@ RESOURCES = {
         "description": "Tìm kiếm giả lập (fixture research read-only).",
         "input": {"query": {"type": "string"}},
         "required": ["query"],
-        "output": {"results": {"type": "array"}, "citation": {"type": "object"}},
+        "output": {"text": {"type": "string"}, "results": {"type": "array"}, "citation": {"type": "object"}},
         "entrypoint": "search:run",
     },
     "test.devices": {

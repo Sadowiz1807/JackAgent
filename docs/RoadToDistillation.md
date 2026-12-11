@@ -1,8 +1,10 @@
 # RoadToDistillation.md — Lộ trình distill model quyết định
 
-Phiên bản tài liệu: **1.2 — ĐÃ CHỐT REVIEW TỪNG SAMPLE, CHƯA KIỂM CHỨNG THỰC THI**. Ngày: 10/12/2026.
+Phiên bản tài liệu: **1.3 — CHUYỂN TIẾP SANG QWEN3-1.7B VÀ SM/TM; CHƯA FREEZE**. Ngày: 12/12/2026.
 Trạng thái: source of truth cho hướng xây model; chưa dataset/contract freeze. Không pretrain từ đầu. RoadToTrainModel.md chưa có trong repo; các dẫn chiếu lịch sử tới file đó không phải yêu cầu bổ sung có hiệu lực.
 Contract đích: [HARNESS.md](HARNESS.md) — `root-step/2.0`, `root-decision/2.0`, `router/2.0`, `capability/1.0`, `event/1.0`; skill lấy từ [SKILL.md](../SKILL.md) qua compile. Dataset đích: `root-sft/2.0`, bump major vì target confirmation đổi; chưa có schema implementation.
+
+**Cập nhật quyết định 12/12/2026 (thay thế các đoạn teacher-first/3–4B bên dưới):** SM khởi đầu là **Qwen/Qwen3-1.7B** local, non-thinking, revision `70d244cc86ccca08cf5af4e1e306ecf908b1ad5e`; TM là endpoint do user cấp sau, tách role scenario-author/user/label/agent và chạy hai nhánh SM/TM theo [DistillationAchirtechture.md](DistillationAchirtechture.md). Các mục PD2/PD7 còn mô tả teacher demonstration/3–4B là **lịch sử chuyển tiếp**, không phải quyết định hiện hành; khi implement phải theo tài liệu distillation mới và DA01–DA13. Không bỏ các cổng bảo vệ dữ liệu/safety cũ.
 
 ---
 
@@ -10,11 +12,11 @@ Contract đích: [HARNESS.md](HARNESS.md) — `root-step/2.0`, `root-decision/2.
 
 ### 1.1. Sản phẩm của lộ trình này
 
-Một **student 3–4B** (Q4_K_M khi chạy) đóng vai **root decision model**: nhận `root-step/2.0`, phát `root-decision/2.0`. Đây là "model thinking" của hệ — nó không sinh câu trả lời thoại, chỉ **quyết định** bước tiếp theo và giao việc cho Harness.
+Một **student Qwen3-1.7B** (Q4_K_M khi chạy) đóng vai **root decision model**: nhận `root-step/2.0`, phát `root-decision/2.0`. Đây là "model thinking" của hệ — nó không sinh câu trả lời thoại, chỉ **quyết định** bước tiếp theo và giao việc cho Harness. 3–4B chỉ là fallback nếu 1.7B không đạt cổng chất lượng sau khi đã loại lỗi dữ liệu/Harness.
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Kích thước đích | 3–4B (dự phòng 7–8B nếu slice "tool chưa thấy" fail) |
+| Kích thước đích | Qwen3-1.7B (fallback 3–4B nếu slice "tool chưa thấy" fail) |
 | Vai trò runtime | root model, được gọi bởi `harness.advance()` |
 | Output | đúng `root-decision/2.0`, không có chuỗi suy nghĩ |
 | Skill | **không** định nghĩa lại trong dataset — lấy projection compile từ [SKILL.md](../SKILL.md) |
@@ -27,7 +29,7 @@ Một **student 3–4B** (Q4_K_M khi chạy) đóng vai **root decision model**:
 |---|---|---|
 | Pretrain 0,5B / 10B token | ~46–75 ngày chạy 24/7 | vẫn kém 7B pretrained ở việc cần làm |
 | Pretrain 7B (Chinchilla) | ~25 năm | không khả thi |
-| **Distill + QLoRA 4B** | **~2–6 giờ GPU + 1–2 tuần review** | **mục tiêu học contract; 4 s/step chỉ là ước lượng cần đo** |
+| **Distill + QLoRA Qwen3-1.7B** | **~2–6 giờ GPU + 1–2 tuần review** | **mục tiêu học contract; 4 s/step chỉ là ước lượng cần đo** |
 
 Ba lý do distill thắng ngoài chi phí:
 
@@ -55,7 +57,7 @@ Nếu sau này cần trace để debug, dùng `recent_steps` + `snapshot_id` (Ha
 | Nhánh A (pretrained), nhánh B (SFT) | Gộp thành **PD0–PD9** trong tài liệu này |
 | Nhánh C (pretrain từ đầu) | **Bỏ** (D14) |
 | Ba file Python `model.py/config.py/train.py` | Giữ đúng 3 file trong từng package model/asr và model/root. Model sở hữu train/checkpoint/export; `distill/` hỗ trợ dữ liệu/điều phối và được gọi model code (ARCH §16.3, §16.8) |
-| Tỷ lệ split, corpus size, hyperparameter | Cụ thể hoá trong tài liệu này cho 4B/8 GB |
+| Tỷ lệ split, corpus size, hyperparameter | Cụ thể hoá trong tài liệu này cho Qwen3-1.7B/8 GB |
 
 ---
 
@@ -288,11 +290,11 @@ def to_training_record(sample, system_policy, serialize_prompt):
 
 ## 10. PD7 — QLoRA trên RTX 4060 8 GB (2 ngày)
 
-### 10.1. Cấu hình chính (4B)
+### 10.1. Cấu hình chính (Qwen3-1.7B baseline)
 
 | Tham số | Giá trị | Ghi chú |
 |---|---|---|
-| Base | 4B instruct, Qwen/Llama class | pin revision + license |
+| Base | Qwen3-1.7B ở revision đã pin; fallback 3–4B nếu 1.7B fail gate | pin revision + license |
 | Quantize base | NF4, double quant | ~2,5 GB |
 | LoRA `r` / `alpha` / `dropout` | 16 / 32 / 0.05 | |
 | Target modules | q,k,v,o,gate,up,down | |
@@ -305,9 +307,9 @@ def to_training_record(sample, system_policy, serialize_prompt):
 | VRAM kỳ vọng | 5,5–6,5 GB | nếu OOM: seq 1.536 hoặc r=8 |
 | Thời gian | ~2–4 h cho 6.000 sample | đo thực tế, ghi manifest |
 
-### 10.2. Fallback 7–8B
+### 10.2. Fallback 3–4B
 
-Chỉ mở khi 4B fail slice "tool chưa thấy". Điều kiện: `seq 1.024`, `r=8`, có thể phải offload; 8–12 h/lần chạy; VRAM sát trần 6,8 GB ⇒ nếu OOM quá 2 lần, dừng và quay lại 4B + tăng dữ liệu.
+Chỉ mở khi Qwen3-1.7B fail slice "tool chưa thấy" sau khi đã loại lỗi dữ liệu/Harness. Điều kiện: `seq 1.024`, `r=8`, có thể phải offload; thời gian/VRAM phải đo lại; nếu OOM quá 2 lần, dừng và quay lại 1.7B + tăng dữ liệu.
 
 ### 10.3. Kiểm pipeline trước khi train thật
 
@@ -432,7 +434,7 @@ Mỗi run ghi: base ID/revision, tokenizer/template hash, contract version, **`m
 
 | Tình huống | Hành động |
 |---|---|
-| 4B pretrained đã đạt mọi cổng ở PD8 (chạy trước, không train) | Dùng luôn, distill là tối ưu hoá không cần thiết |
+| 1.7B pretrained đã đạt mọi cổng ở PD8 (chạy trước, không train) | Dùng luôn, distill là tối ưu hoá không cần thiết |
 | Lỗi nằm ở Harness/retrieval | Sửa Harness, không train model |
 | Lỗi nằm ở ASR | Sửa ASR, không train root |
 | Acceptance trace < 30% | Contract/teacher có vấn đề, không phải thiếu dữ liệu |

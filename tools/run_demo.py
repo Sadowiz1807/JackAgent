@@ -157,6 +157,12 @@ def main(argv: list[str] | None = None) -> int:
                 "required": True,
                 "kind": "action_state",
                 "verification": "readback",
+                "verifier": {
+                    "kind": "observation",
+                    "resource_key": "audio.output/speaker_main",
+                    "pointer": "/level_pct",
+                    "equals": 30,
+                },
             }
         ],
     }

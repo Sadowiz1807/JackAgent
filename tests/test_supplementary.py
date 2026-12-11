@@ -167,6 +167,11 @@ def test_t38_informational_evidence(rig):
             "required": True,
             "kind": "informational",
             "verification": "output_assert",
+            "verifier": {
+                "kind": "citation",
+                "source_ref": "https://example.test/fixture",
+                "quote_contains": "vàng",
+            },
         }
     ]
 

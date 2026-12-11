@@ -27,6 +27,8 @@ from runtime.snapshot import SnapshotBuilder, latest_message_from_turn
 from runtime.store import next_id
 from runtime.tasks import EventSpec, TaskStore, TERMINAL_STATUSES
 from runtime.validate import validate_input, validate_output, validate_finish_evidence
+from runtime.verifiers import VerifierRegistry
+from runtime.authorization import authorize_call
 from contracts.text import normalize_text
 
 __all__ = ["Harness", "Predictor", "AdvanceResult"]
@@ -59,6 +61,7 @@ class Harness:
         predictor: Predictor | Callable[[str], Any],
         project_root: str = ".",
         enforce_bootstrap: bool = True,
+        token_counter: Callable[[str], int] | None = None,
     ) -> None:
         self.store = store
         self.registry = registry
@@ -78,9 +81,14 @@ class Harness:
         )
         self.memory = MemoryService(store)
         self.responses = ResponseService(store, clock)
-        self.snapshot_builder = SnapshotBuilder(store, registry, clock, self.config, memory=self.memory)
+        self.snapshot_builder = SnapshotBuilder(
+            store, registry, clock, self.config, memory=self.memory, token_counter=token_counter
+        )
+        self.verifiers = VerifierRegistry()
         self.scheduler = Scheduler(store, registry, clock, self.config, project_root=project_root)
         self.recovery = Recovery(store, registry, clock, self.scheduler, config=dict(self.config))
+        if self.config.get("recovery", {}).get("expire_confirmations_on_start", True):
+            self.recovery.expire_pending_confirmations()
         self.tts = TTSQueue()
         self._root_lock = threading.RLock()
 
@@ -90,6 +98,13 @@ class Harness:
     @property
     def policy(self) -> dict[str, Any]:
         return self.snapshot_builder._policy()
+
+    def _resource_mode(self) -> str:
+        return str(self.config.get("resources", {}).get("mode", "real"))
+
+    def _granted_scopes(self) -> list[str] | None:
+        scopes = self.config.get("security", {}).get("granted_permission_scopes")
+        return list(scopes) if scopes is not None else None
 
     def _budget(self) -> dict[str, Any]:
         budget = self.config["budget"]
@@ -287,13 +302,16 @@ class Harness:
         decision.setdefault("segment_id", segment["segment_id"])
         validated = self.router.decide(turn, segment, decision, tasks=tasks)
         route_type = validated["route_type"]
+        segment_quote = str(segment["source"]["quote"])
+        segment_id = str(segment["segment_id"])
+        trigger_payload = {"segment_id": segment_id}
 
         if route_type == "clarify_route":
             event = self.router.commit_route(turn["turn_id"], validated, task_id=None)
             text = self._clarify_text(validated)
             question = self.questions.ask_routing(
                 turn_id=turn["turn_id"],
-                segment_id=segment["segment_id"],
+                segment_id=segment_id,
                 text=text,
                 candidate_task_ids=validated["candidate_task_ids"],
             )
@@ -302,13 +320,13 @@ class Harness:
 
         if route_type == "new_task":
             event = self.router.commit_route(turn["turn_id"], validated, task_id=None)
-            spec = dict(task_spec) if task_spec else self._default_task_spec(turn["text_raw"], turn["turn_id"])
+            spec = dict(task_spec) if task_spec else self._default_task_spec(segment_quote, turn["turn_id"])
             spec.setdefault("task_id", None)
             task = self._create_task_from_spec(spec, turn["turn_id"])
-            latest = latest_message_from_turn(turn)
+            latest = latest_message_from_turn(turn, segment_quote=segment_quote, segment_id=segment_id)
             advance = self.advance(
                 task["task_id"],
-                {"type": "user_request", "event_id": event["event_id"], "turn_id": turn["turn_id"], "payload": {}},
+                {"type": "user_request", "event_id": event["event_id"], "turn_id": turn["turn_id"], "payload": trigger_payload},
                 latest_message=latest,
             )
             return {"status": "task_created", "task": self.store.require_task(task["task_id"]), "advance": advance}
@@ -323,13 +341,13 @@ class Harness:
             current_task = self.store.require_task(task_id)
             if current_task["status"] in TERMINAL_STATUSES:
                 event = self.router.commit_route(turn["turn_id"], validated, task_id=None)
-                spec = dict(task_spec) if task_spec else self._default_task_spec(turn["text_raw"], turn["turn_id"])
+                spec = dict(task_spec) if task_spec else self._default_task_spec(segment_quote, turn["turn_id"])
                 spec["derived_from_task_id"] = task_id
                 derived = self._create_task_from_spec(spec, turn["turn_id"])
                 advance = self.advance(
                     derived["task_id"],
-                    {"type": "user_request", "event_id": event["event_id"], "turn_id": turn["turn_id"], "payload": {}},
-                    latest_message=latest_message_from_turn(turn),
+                    {"type": "user_request", "event_id": event["event_id"], "turn_id": turn["turn_id"], "payload": trigger_payload},
+                    latest_message=latest_message_from_turn(turn, segment_quote=segment_quote, segment_id=segment_id),
                 )
                 return {"status": "derived_task_created", "task": self.store.require_task(derived["task_id"]), "advance": advance}
 
@@ -337,16 +355,21 @@ class Harness:
             event = self.router.commit_route(turn["turn_id"], validated, task_id=task_id)
             advance = self.advance(
                 task_id,
-                {"type": "user_reply", "event_id": event["event_id"], "turn_id": turn["turn_id"], "payload": {}},
-                latest_message=latest_message_from_turn(turn, explicit_target=validated["explicit_target"]),
+                {"type": "user_reply", "event_id": event["event_id"], "turn_id": turn["turn_id"], "payload": trigger_payload},
+                latest_message=latest_message_from_turn(
+                    turn,
+                    segment_quote=segment_quote,
+                    segment_id=segment_id,
+                    explicit_target=validated["explicit_target"],
+                ),
             )
             return {"status": "update", "task_id": task_id, "advance": advance}
 
         # reply
         question = self._target_question(task_id, validated)
         if question is not None and question["kind"] == "confirmation":
-            return self._confirmation_reply(turn, validated, question)
-        return self._normal_reply(turn, validated, question)
+            return self._confirmation_reply(turn, segment, validated, question)
+        return self._normal_reply(turn, segment, validated, question)
 
     def _target_question(self, task_id: str, decision: Mapping[str, Any]) -> dict[str, Any] | None:
         if decision.get("target_question_id"):
@@ -357,11 +380,14 @@ class Harness:
     def _normal_reply(
         self,
         turn: Mapping[str, Any],
+        segment: Mapping[str, Any],
         decision: Mapping[str, Any],
         question: Mapping[str, Any] | None,
     ) -> dict[str, Any]:
         task_id = decision["target_task_id"]
         current = self.store.require_task(task_id)
+        segment_quote = str(segment["source"]["quote"])
+        segment_id = str(segment["segment_id"])
         specs = [
             EventSpec("route_decided", dict(decision)),
         ]
@@ -381,9 +407,16 @@ class Harness:
         self.tts.question_answered(question["question_id"]) if question else None
         advance = self.advance(
             task_id,
-            {"type": "user_reply", "event_id": events[0]["event_id"], "turn_id": turn["turn_id"], "payload": {}},
+            {
+                "type": "user_reply",
+                "event_id": events[0]["event_id"],
+                "turn_id": turn["turn_id"],
+                "payload": {"segment_id": segment_id},
+            },
             latest_message=latest_message_from_turn(
                 turn,
+                segment_quote=segment_quote,
+                segment_id=segment_id,
                 reply_to={"question_id": question["question_id"], "version": int(question["version"])} if question else None,
                 explicit_target=decision["explicit_target"],
             ),
@@ -393,13 +426,16 @@ class Harness:
     def _confirmation_reply(
         self,
         turn: Mapping[str, Any],
+        segment: Mapping[str, Any],
         decision: Mapping[str, Any],
         question: Mapping[str, Any],
     ) -> dict[str, Any]:
         task_id = decision["target_task_id"]
         current = self.store.require_task(task_id)
-        accepted = _is_affirmative(turn["text_normalized"])
-        denied = _is_negative(turn["text_normalized"])
+        segment_quote = str(segment["source"]["quote"])
+        segment_id = str(segment["segment_id"])
+        accepted = _is_affirmative(normalize_text(segment_quote))
+        denied = _is_negative(normalize_text(segment_quote))
         proposal = self.permissions.verify(
             question_id=question["question_id"],
             question_version=int(question["version"]),
@@ -411,6 +447,16 @@ class Harness:
             call_id = self.store.next_call_id()
             step_id = self._next_step_id(task_id)
             capability = self.registry.capability(call["name"], call["version"])
+            authorize_call(
+                call,
+                registry=self.registry,
+                policy=self.policy,
+                skill_id=proposal["skill_id"],
+                mode=self._resource_mode(),
+                confirmed=True,
+                task_status=current["status"],
+                granted_scopes=self._granted_scopes(),
+            )
             keys = self.registry.resources.resource_keys(call["name"], call["arguments"])
             resource_id = self.registry.resources.resource_for_capability(call["name"]).resource_id
             intent_payload = {
@@ -428,6 +474,7 @@ class Harness:
                     "resource_revisions": {resource_id: self.store.resource_revision(resource_id)},
                     "argument_sources": call.get("argument_sources", {}),
                     "proposal_id": proposal["proposal_id"],
+                    "registry_version": self.registry.version,
                 },
             }
             specs = [
@@ -492,6 +539,8 @@ class Harness:
             {"type": "user_reply", "event_id": events[0]["event_id"], "turn_id": turn["turn_id"], "payload": {}},
             latest_message=latest_message_from_turn(
                 turn,
+                segment_quote=segment_quote,
+                segment_id=segment_id,
                 reply_to={"question_id": question["question_id"], "version": int(question["version"])},
                 explicit_target=decision["explicit_target"],
             ),
@@ -567,7 +616,13 @@ class Harness:
             }
             try:
                 decision = self._predict(serialize_prompt(snapshot))
-                report = validate_output(decision, snapshot)
+                report = validate_output(
+                    decision,
+                    snapshot,
+                    criteria=task["acceptance_criteria"],
+                    verifiers=self.verifiers,
+                    event_get=self.store.log.get,
+                )
             except HarnessError as exc:
                 return self._reject(task, snapshot, trigger, exc)
             except TimeoutError:
@@ -698,6 +753,15 @@ class Harness:
             step_map[call["proposal_id"]] = step_id
             call_id = self.store.next_call_id()
             capability = self.registry.capability(call["name"], call["version"])
+            authorize_call(
+                call,
+                registry=self.registry,
+                policy=snapshot["policy"],
+                skill_id=skill_id,
+                mode=self._resource_mode(),
+                task_status=task["status"],
+                granted_scopes=self._granted_scopes(),
+            )
             permission = self.permissions.policy_for(capability, snapshot["policy"])
             if permission == "confirmation":
                 raise error(
@@ -730,6 +794,7 @@ class Harness:
                         "proposal_id": None,
                         "depends_on": [step_map[dependency] for dependency in call["depends_on"]],
                         "fact_provenance": fact_provenance,
+                        "registry_version": self.registry.version,
                     },
                 }
             )
@@ -877,6 +942,7 @@ class Harness:
         branch = decision["decision"]
         task_id = task["task_id"]
         outcome = branch["outcome"]
+        self._assert_can_terminate(task_id)
         status = "FAILED" if outcome == "failed" else "COMPLETED"
         specs = [
             EventSpec(
@@ -897,6 +963,8 @@ class Harness:
 
         def before(conn) -> None:
             self.store.consume_budget(conn, task_id, model_steps=1)
+            # Re-check lifecycle in the same transaction as the terminal event.
+            self._assert_can_terminate(task_id, conn=conn)
 
         self.store.commit_batch(
             task_id,
@@ -917,6 +985,20 @@ class Harness:
             "snapshot_id": snapshot["snapshot_id"],
         }
 
+    def _assert_can_terminate(self, task_id: str, *, conn=None) -> None:
+        """A task cannot finish while required work is still live (H02)."""
+
+        task = self.store.require_task(task_id)
+        if task["status"] == "CANCELLING":
+            raise error("schema_invalid", "cannot finish a task while cancellation is pending")
+        if self.store.pending_calls(task_id):
+            raise error("schema_invalid", "cannot finish while tool calls are pending")
+        steps = self.store.steps_for_task(task_id)
+        if any(step["status"] not in {"SUCCEEDED", "FAILED", "SKIPPED", "CANCELLED", "STOPPED"} for step in steps):
+            raise error("schema_invalid", "cannot finish while steps are not terminal")
+        if self.store.open_questions(task_id):
+            raise error("schema_invalid", "cannot finish while questions are open")
+
     # ------------------------------------------------------------------
     # Auto-complete (HARNESS §17)
     # ------------------------------------------------------------------
@@ -935,28 +1017,51 @@ class Harness:
             result = by_id.get(criterion_id)
             if result is None or result["status"] != "met":
                 return None
-        if self.store.pending_calls(task_id) or self.store.open_questions(task_id):
+            if not criterion.get("verifier"):
+                # AC2 needs a registered verifier; free text is not enough.
+                return None
+        try:
+            self._assert_can_terminate(task_id)
+        except HarnessError:
             return None
-        if any(step["status"] not in {"SUCCEEDED", "FAILED", "SKIPPED", "CANCELLED"} for step in self.store.steps_for_task(task_id)):
-            return None
-        # Reuse the model-finish evidence checks (AC2).
         snapshot = self.snapshot_builder.build(
             task_id,
             {"type": "recovery", "event_id": self.store.log.last_for_task(task_id, 1)[0]["event_id"], "turn_id": None, "payload": {"call_ids": [], "classification": "completed"}},
             request_id=self.store.next_request_id(),
         )
-        failed = validate_finish_evidence(results, snapshot)
+        failed = validate_finish_evidence(
+            results,
+            snapshot,
+            criteria=task["acceptance_criteria"],
+            verifiers=self.verifiers,
+            event_get=self.store.log.get,
+            allowed_trust={"tool_output", "local_state"},
+        )
         if failed:
             return None
-        self.store.commit(
-            task_id,
-            "task_completed_by_harness",
-            {
-                "completion_source": "harness_auto",
-                "outcome": "success",
-                "message": "Hoàn tất theo tiêu chí đã xác minh.",
-            },
-        )
+        revision = task["revision"]
+
+        def before(conn) -> None:
+            self._assert_can_terminate(task_id, conn=conn)
+
+        try:
+            self.store.commit_batch(
+                task_id,
+                [
+                    EventSpec(
+                        "task_completed_by_harness",
+                        {
+                            "completion_source": "harness_auto",
+                            "outcome": "success",
+                            "message": "Hoàn tất theo tiêu chí đã xác minh.",
+                        },
+                    )
+                ],
+                expected_revision=revision,
+                before_apply=before,
+            )
+        except HarnessError:
+            return None
         task = self.store.require_task(task_id)
         self._notify(task, outcome="success", message="Hoàn tất theo tiêu chí đã xác minh.")
         return {"status": "completed", "completion_source": "harness_auto"}

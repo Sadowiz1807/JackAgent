@@ -14,6 +14,7 @@ from jsonschema import Draft202012Validator
 from contracts.schema import validate_schema
 from runtime.errors import HarnessError, error
 from runtime.resolve import check_call_sources, iter_leaf_pointers
+from runtime.verifiers import VerifierRegistry, verify_criterion
 
 __all__ = ["ValidationReport", "validate_input", "validate_output", "validate_finish_evidence", "reference_set"]
 
@@ -122,50 +123,70 @@ def _validate_call(
             # advisory mode only warns; permission gate is still enforced elsewhere
 
 
-def _evidence_valid(refs: list[str], snapshot: Mapping[str, Any], criterion: Mapping[str, Any]) -> bool:
-    if not refs:
-        return False
-    known = reference_set(snapshot)
-    observations = {item["id"]: item for item in snapshot["observations"]}
-    for ref in refs:
-        if ref not in known:
-            return False
-        observation = observations.get(ref)
-        if criterion["kind"] == "action_state":
-            if observation is None:
-                continue
-            verification = observation.get("verification") or {}
-            if verification.get("status") == "verified" and verification.get("method") in {"readback", "output_assert"}:
-                return True
-        else:
-            if observation is None:
-                continue
-            data = observation.get("data", {})
-            citation = data.get("citation") if isinstance(data, dict) else None
-            if isinstance(citation, dict) and citation.get("source_ref") and citation.get("quote"):
-                return True
-    return False
+def _criterion_map(snapshot: Mapping[str, Any], criteria: list[Mapping[str, Any]] | None) -> dict[str, Mapping[str, Any]]:
+    source = criteria if criteria is not None else snapshot["task"]["acceptance_criteria"]
+    return {item["criterion_id"]: item for item in source}
+
+
+def _verify_criterion(
+    criterion: Mapping[str, Any],
+    refs: list[str],
+    snapshot: Mapping[str, Any],
+    verifiers: VerifierRegistry | None,
+    event_get: Callable[[str], Any] | None,
+) -> tuple[bool, str]:
+    if verifiers is not None:
+        result = verifiers.verify(snapshot["task_id"], criterion, refs, snapshot, event_get)
+    else:
+        result = verify_criterion(criterion, refs, snapshot, event_get)
+    return result.ok, result.reason
 
 
 def validate_finish_evidence(
     criteria_results: list[Mapping[str, Any]],
     snapshot: Mapping[str, Any],
+    *,
+    criteria: list[Mapping[str, Any]] | None = None,
+    verifiers: VerifierRegistry | None = None,
+    event_get: Callable[[str], Any] | None = None,
+    allowed_trust: set[str] | None = None,
 ) -> list[str]:
-    """Return failed criterion ids for a *success* finish (V16 / AC2)."""
+    """Return failed criterion ids for a *success* finish (V16 / AC2).
 
-    criteria = {item["criterion_id"]: item for item in snapshot["task"]["acceptance_criteria"]}
+    A required criterion without a verifier always fails: the Harness never
+    invents a target binding from free text.
+    """
+
+    criteria_map = _criterion_map(snapshot, criteria)
+    observations = {item["id"]: item for item in snapshot["observations"]}
     failed: list[str] = []
     for result in criteria_results:
-        criterion = criteria.get(result["criterion_id"])
+        criterion = criteria_map.get(result["criterion_id"])
         if criterion is None:
             continue
         if result["status"] == "met" and criterion["required"]:
-            if not _evidence_valid(list(result["evidence_refs"]), snapshot, criterion):
+            if allowed_trust is not None:
+                used = [observations.get(ref) for ref in result["evidence_refs"]]
+                used = [item for item in used if item is not None]
+                if not used or any(item.get("trust") not in allowed_trust for item in used):
+                    failed.append(result["criterion_id"])
+                    continue
+            ok, _reason = _verify_criterion(
+                criterion, list(result["evidence_refs"]), snapshot, verifiers, event_get
+            )
+            if not ok:
                 failed.append(result["criterion_id"])
     return failed
 
 
-def validate_output(decision: Mapping[str, Any], snapshot: Mapping[str, Any]) -> ValidationReport:
+def validate_output(
+    decision: Mapping[str, Any],
+    snapshot: Mapping[str, Any],
+    *,
+    criteria: list[Mapping[str, Any]] | None = None,
+    verifiers: VerifierRegistry | None = None,
+    event_get: Callable[[str], Any] | None = None,
+) -> ValidationReport:
     # V1 — closed envelope
     try:
         validate_schema(decision, "root-decision-2.0")
@@ -262,27 +283,31 @@ def validate_output(decision: Mapping[str, Any], snapshot: Mapping[str, Any]) ->
         return ValidationReport(dict(decision), warnings)
 
     # finish
-    criteria = {item["criterion_id"]: item for item in task["acceptance_criteria"]}
+    criteria_map = _criterion_map(snapshot, criteria)
     results = branch["criteria_results"]
     seen: list[str] = []
     for result in results:
         criterion_id = result["criterion_id"]
-        if criterion_id not in criteria:
+        if criterion_id not in criteria_map:
             raise error("schema_invalid", f"unknown criterion {criterion_id}")
         if criterion_id in seen:
             raise error("schema_invalid", f"duplicate criterion result {criterion_id}")
         seen.append(criterion_id)
-    required = {cid for cid, item in criteria.items() if item["required"]}
+    required = {cid for cid, item in criteria_map.items() if item["required"]}
     if set(seen) != required:
         raise error("schema_invalid", f"criteria_results must cover required criteria exactly once: {sorted(required)}")
-    # V16
+    # V16 — success needs a verifier-backed, provenance-checked observation.
     if branch["outcome"] == "success":
         for result in results:
-            criterion = criteria[result["criterion_id"]]
+            criterion = criteria_map[result["criterion_id"]]
             if result["status"] != "met":
                 raise error("unsupported_success", f"required criterion {result['criterion_id']} is not met")
-            if not _evidence_valid(list(result["evidence_refs"]), snapshot, criterion):
-                raise error("unsupported_success", f"criterion {result['criterion_id']} lacks verified evidence")
+            ok, reason = _verify_criterion(criterion, list(result["evidence_refs"]), snapshot, verifiers, event_get)
+            if not ok:
+                raise error(
+                    "unsupported_success",
+                    f"criterion {result['criterion_id']} lacks verified evidence: {reason}",
+                )
     # V17
     _reject_forbidden_keys(branch)
     return ValidationReport(dict(decision), warnings)

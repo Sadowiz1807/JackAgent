@@ -8,17 +8,17 @@ truncates JSON, schemas or acceptance criteria.
 
 from __future__ import annotations
 
-import json
 import math
-from datetime import datetime
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from contracts.serialize import serialize_prompt, snapshot_id
+from contracts.text import normalize_text
 from runtime.clock import Clock
 from runtime.errors import error
 from runtime.memory import MemoryService
 from runtime.registry import Registry
 from runtime.tasks import TaskStore
+from runtime.verifiers import public_criterion
 
 __all__ = ["SnapshotBuilder", "latest_message_from_turn", "DEFAULT_POLICY"]
 
@@ -41,13 +41,30 @@ def latest_message_from_turn(
     *,
     reply_to: Mapping[str, Any] | None = None,
     explicit_target: Mapping[str, Any] | None = None,
+    segment_quote: str | None = None,
+    segment_id: str | None = None,
 ) -> dict[str, Any]:
+    """Build the public message view.
+
+    When a segment is routed, the message text is the segment's raw quote — the
+    full turn stays in the journal for provenance but a task only sees its own
+    segment (H06).  ``segment_id`` is appended to the message id so derived
+    observations from different segments cannot collide.
+    """
+
     suffix = str(turn["turn_id"]).replace("turn_", "")
+    if segment_quote is not None:
+        text_raw = segment_quote
+        text_normalized = normalize_text(segment_quote)
+        suffix = f"{suffix}_{str(segment_id or 'seg').split(':')[-1]}"
+    else:
+        text_raw = turn["text_raw"]
+        text_normalized = turn["text_normalized"]
     return {
         "id": f"msg_{suffix}",
         "turn_id": turn["turn_id"],
-        "text_raw": turn["text_raw"],
-        "text_normalized": turn["text_normalized"],
+        "text_raw": text_raw,
+        "text_normalized": text_normalized,
         "explicit_target": dict(explicit_target) if explicit_target else turn.get("explicit_target"),
         "reply_to": dict(reply_to) if reply_to else None,
         "asr": turn.get("asr"),
@@ -63,12 +80,14 @@ class SnapshotBuilder:
         config: Mapping[str, Any],
         *,
         memory: MemoryService | None = None,
+        token_counter: Callable[[str], int] | None = None,
     ) -> None:
         self.store = store
         self.registry = registry
         self.clock = clock
         self.config = config
         self.memory = memory
+        self.token_counter = token_counter or self._estimate
 
     # ------------------------------------------------------------------
     def build(
@@ -89,7 +108,7 @@ class SnapshotBuilder:
             "goal": task["goal"],
             "status": task["status"],
             "revision": task["revision"],
-            "acceptance_criteria": task["acceptance_criteria"],
+            "acceptance_criteria": [public_criterion(item) for item in task["acceptance_criteria"]],
             "facts": facts,
             "open_questions": [
                 {
@@ -153,7 +172,10 @@ class SnapshotBuilder:
                 }
             )
 
-        limit = int(self.config.get("context_limit_tokens", 6144))
+        model_config = self.config.get("model", {})
+        limit = int(model_config.get("context_limit_tokens", self.config.get("context_limit_tokens", 6144)))
+        output_reserve = int(model_config.get("max_new_tokens", 512))
+        template = str(model_config.get("prompt_template", ""))
         summary = {
             "schema_version": "root-step/2.0",
             "request_id": request_id,
@@ -173,13 +195,14 @@ class SnapshotBuilder:
             "capabilities": capabilities,
             "retrieved_memory": retrieved_memory,
             "recent_steps": recent_steps,
-            "budget": self._budget(task, limit, 0),
+            "budget": self._budget(task, limit, 0, output_reserve),
             "policy": self._policy(),
         }
-        summary = self._fit(summary, limit)
+        summary = self._fit(summary, limit, output_reserve, template)
         final_id = snapshot_id(summary)
         summary["snapshot_id"] = final_id
-        summary["budget"] = self._budget(task, limit, self._estimate(serialize_prompt(summary)))
+        usage = self._usage(summary, template)
+        summary["budget"] = self._budget(task, limit, usage, output_reserve)
         # Re-hash after the budget projection changes the payload.
         final_id = snapshot_id(summary)
         summary["snapshot_id"] = final_id
@@ -205,12 +228,12 @@ class SnapshotBuilder:
             view["verification"] = observation["verification"]
         return view
 
-    def _budget(self, task: Mapping[str, Any], limit: int, used_tokens: int) -> dict[str, int]:
+    def _budget(self, task: Mapping[str, Any], limit: int, used_tokens: int, output_reserve: int) -> dict[str, int]:
         budget = task["budget"]
         return {
             "model_steps_remaining": int(budget["model_steps_remaining"]),
             "tool_calls_remaining": int(budget["tool_calls_remaining"]),
-            "context_tokens_remaining": max(0, limit - used_tokens),
+            "context_tokens_remaining": max(0, limit - used_tokens - output_reserve),
         }
 
     def _policy(self) -> dict[str, Any]:
@@ -220,21 +243,46 @@ class SnapshotBuilder:
 
     @staticmethod
     def _estimate(text: str) -> int:
-        # Conservative Vietnamese/JSON estimate: ~2.5 characters per token.
+        # Conservative Vietnamese/JSON estimate used only when no tokenizer is
+        # injected.  Production must inject the artifact tokenizer.
         return int(math.ceil(len(text) / 2.5))
 
-    def _fit(self, snapshot: dict[str, Any], limit: int) -> dict[str, Any]:
-        while self._estimate(serialize_prompt(snapshot)) > limit:
+    def _usage(self, snapshot: Mapping[str, Any], template: str = "") -> int:
+        return int(self.token_counter(template + serialize_prompt(snapshot)))
+
+    def _protected_observations(self, snapshot: Mapping[str, Any]) -> set[str]:
+        protected: set[str] = set()
+        for fact in snapshot["task"]["facts"]:
+            protected.add(str(fact.get("source_ref")))
+        for step in snapshot["task"]["steps"]:
+            if step.get("result_ref"):
+                protected.add(str(step["result_ref"]))
+        return protected
+
+    def _fit(self, snapshot: dict[str, Any], limit: int, output_reserve: int, template: str) -> dict[str, Any]:
+        protected = self._protected_observations(snapshot)
+        while self._usage(snapshot, template) + output_reserve > limit:
             if snapshot["retrieved_memory"]:
                 snapshot["retrieved_memory"].pop(0)
-            elif snapshot["observations"]:
-                snapshot["observations"].pop(0)
-            elif snapshot["capabilities"]:
-                snapshot["capabilities"].pop()
-            elif snapshot["skills"]:
+                continue
+            removable = [
+                index
+                for index, observation in enumerate(snapshot["observations"])
+                if observation["id"] not in protected
+            ]
+            if removable:
+                snapshot["observations"].pop(removable[0])
+                continue
+            if snapshot["skills"]:
                 snapshot["skills"].pop()
-            else:
-                raise error("context_overflow", "snapshot exceeds context limit even after structural trimming")
+                continue
+            if snapshot["capabilities"]:
+                snapshot["capabilities"].pop()
+                continue
+            raise error(
+                "context_overflow",
+                "snapshot exceeds context limit and only evidence-protected observations remain",
+            )
         return snapshot
 
     # ------------------------------------------------------------------

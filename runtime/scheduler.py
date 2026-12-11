@@ -21,6 +21,7 @@ from runtime.clock import Clock, to_iso
 from runtime.errors import HarnessError, error
 from runtime.registry import Registry
 from runtime.resources import ResourceContext
+from runtime.authorization import authorize_call
 from runtime.store import next_id
 from runtime.tasks import TaskStore
 
@@ -94,15 +95,15 @@ class Scheduler:
             results = [(row, self.dispatch_one(row)) for row in rows]
         else:
             collected: dict[str, dict[str, Any] | None] = {}
+            workers = int(self.config.get("scheduler", {}).get("max_parallel_calls", self.config.get("max_parallel_calls", 1)))
 
             def run(row: dict[str, Any]) -> None:
                 collected[row["call_id"]] = self.dispatch_one(row)
 
-            threads = [threading.Thread(target=run, args=(row,), daemon=True) for row in rows]
-            for thread in threads:
-                thread.start()
-            for thread in threads:
-                thread.join()
+            with ThreadPoolExecutor(max_workers=max(1, workers), thread_name_prefix="sched") as pool:
+                futures = [pool.submit(run, row) for row in rows]
+                for future in futures:
+                    future.result()
             results = [(row, collected.get(row["call_id"])) for row in rows]
         if on_result is not None:
             for row, result in results:
@@ -132,11 +133,14 @@ class Scheduler:
                 code, status = reason
                 self._reject(intent, status, code)
                 return {"status": status, "error": code}
-            self._mark_dispatching(intent)
+            if not self._mark_dispatching(intent):
+                return None
             if self._pre_dispatch_hook is not None:
                 self._pre_dispatch_hook(intent)
             result = self._invoke(intent)
             if result.get("status") == "unknown":
+                if result.get("error") == "tool_timeout":
+                    self._block_resources(intent, "tool_timeout")
                 self._commit_unknown(intent, result.get("error", "transport"))
                 return result
             self._commit_dispatched(intent)
@@ -144,11 +148,38 @@ class Scheduler:
 
     # ------------------------------------------------------------------
     def _revalidate(self, intent: Mapping[str, Any], task: Mapping[str, Any]) -> tuple[str, str] | None:
+        meta = intent.get("meta", {})
+        blocked = self._blocked_resources(intent.get("resource_keys") or [])
+        if blocked:
+            return "unknown_side_effect", "skipped"
+        if meta.get("registry_version") and meta["registry_version"] != self.registry.version:
+            return "registry_version_mismatch", "skipped"
         try:
             capability = self.registry.capability(intent["capability"], intent["capability_version"])
         except HarnessError:
             return "resource_not_allowed", "skipped"
-        meta = intent.get("meta", {})
+        proposal_id = meta.get("proposal_id")
+        confirmed = False
+        if proposal_id:
+            row = self.store.db.conn.execute(
+                "SELECT status FROM proposals WHERE proposal_id = ?", (proposal_id,)
+            ).fetchone()
+            confirmed = row is not None and row["status"] == "consumed"
+            if not confirmed:
+                return "permission_denied", "skipped"
+        try:
+            authorize_call(
+                {"name": intent["capability"], "version": intent["capability_version"], "arguments": intent["arguments"]},
+                registry=self.registry,
+                policy=self.config["policy"],
+                skill_id=intent.get("skill_id"),
+                mode=str(self.config.get("resources", {}).get("mode", "real")),
+                confirmed=confirmed,
+                task_status=task["status"],
+                granted_scopes=self.config.get("security", {}).get("granted_permission_scopes"),
+            )
+        except HarnessError as exc:
+            return exc.code, "skipped"
         for resource_id, revision in (meta.get("resource_revisions") or {}).items():
             if self.store.resource_revision(resource_id) != int(revision):
                 return "stale_context", "skipped"
@@ -203,6 +234,7 @@ class Scheduler:
         try:
             result = future.result(timeout=timeout_s)
         except FutureTimeout:
+            future.cancel()
             return {"status": "unknown", "error": "tool_timeout"}
         except Exception as exc:  # executor crash: side effect may have happened
             return {"status": "unknown", "error": f"tool_failed:{type(exc).__name__}"}
@@ -217,17 +249,45 @@ class Scheduler:
         return result
 
     # ------------------------------------------------------------------
-    def _mark_dispatching(self, intent: Mapping[str, Any]) -> None:
+    def _mark_dispatching(self, intent: Mapping[str, Any]) -> bool:
         lease_until = to_iso(self.clock.now() + timedelta(seconds=self.lease_ttl_s))
         with self.store.db.transaction() as conn:
-            conn.execute(
-                "UPDATE outbox SET status = 'DISPATCHING', lease_owner = ?, lease_until = ?, updated_at = ? WHERE call_id = ? AND status = 'QUEUED'",
-                (self.owner, lease_until, self.clock.now_iso(), intent["call_id"]),
+            cursor = conn.execute(
+                "UPDATE outbox SET status = 'DISPATCHING', lease_owner = ?, lease_until = ?, updated_at = ? "
+                "WHERE call_id = ? AND status = 'QUEUED' AND (lease_owner IS NULL OR lease_owner = ?)",
+                (self.owner, lease_until, self.clock.now_iso(), intent["call_id"], self.owner),
             )
-            conn.execute(
+            if cursor.rowcount != 1:
+                return False
+            step = conn.execute(
                 "UPDATE steps SET status = 'DISPATCHING' WHERE step_id = ? AND status = 'QUEUED'",
                 (intent["step_id"],),
             )
+            if step.rowcount != 1:
+                raise error("stale_context", "step is no longer dispatchable")
+            return True
+
+    def _block_resources(self, intent: Mapping[str, Any], reason: str) -> None:
+        with self.store.db.transaction() as conn:
+            for key in intent.get("resource_keys") or []:
+                conn.execute(
+                    "INSERT INTO resource_blocks(resource_key, call_id, reason, created_at) VALUES(?, ?, ?, ?) "
+                    "ON CONFLICT(resource_key) DO UPDATE SET call_id = excluded.call_id, reason = excluded.reason, created_at = excluded.created_at",
+                    (key, intent["call_id"], reason, self.clock.now_iso()),
+                )
+
+    def clear_resource_blocks(self, call_id: str) -> None:
+        with self.store.db.transaction() as conn:
+            conn.execute("DELETE FROM resource_blocks WHERE call_id = ?", (call_id,))
+
+    def _blocked_resources(self, keys: Sequence[str]) -> list[str]:
+        if not keys:
+            return []
+        marks = ",".join("?" for _ in keys)
+        rows = self.store.db.conn.execute(
+            f"SELECT resource_key FROM resource_blocks WHERE resource_key IN ({marks})", tuple(keys)
+        ).fetchall()
+        return [row["resource_key"] for row in rows]
 
     def _commit_dispatched(self, intent: Mapping[str, Any]) -> None:
         self.store.commit(

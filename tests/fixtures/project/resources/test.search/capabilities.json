@@ -18,6 +18,9 @@
     "output_schema": {
       "type": "object",
       "properties": {
+        "text": {
+          "type": "string"
+        },
         "results": {
           "type": "array"
         },
@@ -26,6 +29,7 @@
         }
       },
       "required": [
+        "text",
         "results",
         "citation"
       ],

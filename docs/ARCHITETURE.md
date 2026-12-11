@@ -1,10 +1,10 @@
 # AI Voice Local — Kiến trúc hệ thống
 
-Phiên bản: 1.4 — A–G đã duyệt và đồng bộ; chưa kiểm chứng schema/runtime. Ngày cập nhật: 10/12/2026.
+Phiên bản: 1.5 — A–G đã duyệt; đã có implementation nền Harness/contract/test, chưa contract freeze. Ngày cập nhật: 12/12/2026.
 
 Tên file chuẩn của bộ tài liệu này là `ARCHITETURE.md`, giữ theo tên được yêu cầu.
 
-**Bộ source of truth gồm 4 tài liệu, không lặp nội dung của nhau:**
+**Bộ source of truth gồm 6 tài liệu, không lặp nội dung của nhau:**
 
 | Tài liệu | Sở hữu | Thắng khi xung đột về |
 |---|---|---|
@@ -12,8 +12,10 @@ Tên file chuẩn của bộ tài liệu này là `ARCHITETURE.md`, giữ theo t
 | [HARNESS.md](HARNESS.md) | `root-step/2.0`, `root-decision/2.0`, `router/2.0`, `question/2.0`, `event/1.0`, `capability/1.0`, revision, quyền, scheduler, recovery | Contract và hành vi Harness |
 | [SKILL.md](../SKILL.md) | Namespace skill, định dạng `SKILL.md`, `resource.json`, compile, `skill_created` | Skill và resource |
 | [RoadToDistillation.md](RoadToDistillation.md) | Lộ trình distill, dataset `root-sft/2.0`, QLoRA, cổng đánh giá | Dữ liệu train và quy trình model |
+| [DistillationAchirtechture.md](DistillationAchirtechture.md) | Hạ tầng training: scenario, TM role, branch, review JSONL, split, export | Quy trình/hạ tầng distillation |
+| [DataTemplate.md](DataTemplate.md) | Form câu user mô phỏng transcript ASR và audit nhiễu | Form utterance; không phải contract runtime |
 
-Nguyên tắc dữ liệu và đánh giá có hiệu lực nằm trong RoadToDistillation.md. RoadToTrainModel.md chưa có trong repo, không phải dependency để triển khai và không dùng để suy diễn yêu cầu.
+Nguyên tắc dữ liệu và đánh giá có hiệu lực nằm trong RoadToDistillation.md và DistillationAchirtechture.md. RoadToTrainModel.md chưa có trong repo, không phải dependency để triển khai và không dùng để suy diễn yêu cầu.
 
 ## 1. Vai trò và phạm vi
 
@@ -678,6 +680,8 @@ smodel/                          ← project root (working directory)
 │  ├─ ARCHITETURE.md             ← tài liệu này: kiến trúc tổng thể
 │  ├─ HARNESS.md                 ← contract + triển khai Harness
 │  ├─ RoadToDistillation.md      ← lộ trình distill + dataset
+│  ├─ DistillationAchirtechture.md ← hạ tầng training (scenario/TM/branch/review/export)
+│  ├─ DataTemplate.md            ← form utterance mô phỏng ASR, không phải runtime contract
 │  └─ (chỉ tài liệu nguồn chuẩn; review/kế hoạch đặt ngoài docs/)
 │
 ├─ runtime/                      ← Harness (Python, async)
@@ -849,7 +853,7 @@ tools/      → tất cả
 
 | Tài liệu | Vị trí | Lý do |
 |---|---|---|
-| `ARCHITETURE.md`, `HARNESS.md`, `RoadToDistillation.md` | `docs/` | Tài liệu thiết kế nguồn chuẩn |
+| `ARCHITETURE.md`, `HARNESS.md`, `RoadToDistillation.md`, `DistillationAchirtechture.md`, `DataTemplate.md` | `docs/` | Tài liệu thiết kế nguồn chuẩn |
 | `SKILL.md` | **project root** | Agent đọc đầu tiên; là entry point cho mọi agent |
 | `skills/<id>/SKILL.md` | theo skill | Nguồn chuẩn của skill |
 | Review, kế hoạch, decision log | Ngoài `docs/`, chỉ tạo khi user yêu cầu | Không thay thế nguồn chuẩn |
@@ -869,6 +873,30 @@ Tên file là phân rã đề xuất; **ranh giới trách nhiệm là yêu cầ
 | **DL5** | Layout checkpoint: `model/checkpoints/<run_id>/{weights.*, adapter/, optimizer.pt, tokenizer/, template.jinja, manifest.json}`. |
 | **DL6** | **Không commit** `model/checkpoints/*` và `model/exports/*`; **commit** `model/manifests/<run_id>.json` (nhỏ, cần cho tái lập). |
 | **DL7** | Export để deploy ghi vào `model/exports/<run_id>/`; rollback dùng đúng cặp `model_version` + `registry_version` trong manifest (HARNESS §3.5). |
+
+### 16.9. Hai luồng production và training
+
+```text
+OFFLINE TRAINING
+scenario/data → TM + simulator/evaluator → user review → dataset
+             → train Qwen → evaluate → export model artifact
+                                       |
+                                       v
+AGENT PRODUCTION
+voice/text → ASR/router → task context → Qwen-after-distill predictor
+                  ^                          |
+                  |                      root-decision/2.0
+                  |                          v
+             observation ← executor ← Harness validate/permission/scheduler
+```
+
+| Luật | Nội dung |
+|---|---|
+| **PT1** | Production có agent Harness + predictor adapter + model artifact; không cần TM endpoint, dataset, trainer hoặc review UI. |
+| **PT2** | Production **không import** `distill/`, trainer, simulator training hay branch controller. `distill/` chỉ gọi public API của `model/root/train.py`, `evaluation/` và `contracts/`. |
+| **PT3** | Training có thể tái sử dụng contract/serializer/validator qua adapter một chiều; không nhét event loop/scheduler/task store production vào training. Test xanh của Harness không chứng nhận chất lượng oracle. |
+| **PT4** | Artifact bàn giao gồm weights/adapter + tokenizer/template + generation config + contract version + `model_version`/`registry_version` + hash; production chỉ nạp artifact đã kiểm chứng. |
+| **PT5** | Composition root (`tools/`) inject predictor vào Harness; `runtime/` không import `model/` hoặc `distill/` (giữ §16.4). |
 
 ## 17. Kiểm thử chấp nhận kiến trúc
 
@@ -893,7 +921,7 @@ Các invariant sau phải pass tất cả ca kiểm thử tương ứng trước
 
 1. Triển khai schema/fixture/test theo các phiên bản đã chốt tại HARNESS §3.4/§23 trước freeze; sau đó Task Store + explicit router + fake tools + test isolation. Cây thư mục là thiết kế dự kiến, không phải danh sách artifact đã tồn tại.
 2. **P1a–P1e** (xem [HARNESS.md](HARNESS.md) §20.2) với fake root: eventlog/commit/router → snapshot/validate/resolve → scheduler/locks/outbox → recovery/cancel → permissions/skills/memory/responses/auto-complete.
-3. **Skill + resource**: compile_skills.py, resources.index.json, skills/_template và skill gốc validated. skill_created chỉ draft thông tin; agent tự tạo skill hoãn sang phiên bản sau.
+3. **Skill + resource**: compile_skills.py, resources.index.json, skills/_template và skill mẫu; agent tạo `draft`, user/CI nâng `validated` sau sandbox. skill_created chỉ draft thông tin; agent tự tạo skill hoãn sang phiên bản sau.
 4. **P2-lite**: ghi release criteria sơ bộ trước benchmark; 100 scenario × 3 model trên pilot/dev để hiệu chỉnh, đóng băng trước PD7/release eval. Không điều chỉnh bằng held-out test.
 5. **PD0–PD9** (xem [RoadToDistillation.md](RoadToDistillation.md)): distill student, closed-loop eval, export, rollout.
 6. ASR/audio frontend, TTS và thử nghiệm real-time; tool MVP thật + regression suite.

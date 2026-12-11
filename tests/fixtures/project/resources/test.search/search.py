@@ -10,6 +10,7 @@ def run(arguments, context):
     return {
         "status": "succeeded",
         "data": {
+            "text": quote,
             "results": [{"title": quote, "url": "https://example.test/fixture", "snippet": quote}],
             "citation": {
                 "source_ref": "https://example.test/fixture",
