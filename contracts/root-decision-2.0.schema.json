@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "root-decision/2.0",
+  "title": "root-decision/2.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "request_id", "task_id", "task_revision", "decision", "evidence_refs"],
+  "properties": {
+    "schema_version": { "const": "root-decision/2.0" },
+    "request_id": { "type": "string", "pattern": "^req_[0-9]{3,}$" },
+    "task_id": { "type": "string", "pattern": "^task_[0-9]+$" },
+    "task_revision": { "type": "integer", "minimum": 0 },
+    "decision": { "$ref": "#/$defs/decision" },
+    "evidence_refs": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "decision": {
+      "oneOf": [
+        { "$ref": "#/$defs/ask_user" },
+        { "$ref": "#/$defs/call_tools" },
+        { "$ref": "#/$defs/report_blocked" },
+        { "$ref": "#/$defs/finish" }
+      ]
+    },
+    "ask_user": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "question"],
+      "properties": {
+        "type": { "const": "ask_user" },
+        "question": { "$ref": "#/$defs/question" }
+      }
+    },
+    "question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "purpose", "argument_context", "missing_fields", "choices", "allow_free_text"],
+      "properties": {
+        "text": { "type": "string", "minLength": 1 },
+        "purpose": { "enum": ["missing_argument", "ambiguity", "confirmation", "clarification"] },
+        "argument_context": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "version"],
+              "properties": {
+                "name": { "type": "string", "minLength": 1 },
+                "version": { "type": "string", "minLength": 1 }
+              }
+            },
+            { "type": "null" }
+          ]
+        },
+        "missing_fields": { "type": "array", "items": { "type": "string", "pattern": "^/" } },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "label": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "allow_free_text": { "type": "boolean" },
+        "proposal": { "$ref": "#/$defs/proposal" }
+      }
+    },
+    "proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["skill_id", "call"],
+      "properties": {
+        "skill_id": { "type": "string", "minLength": 1 },
+        "call": { "$ref": "#/$defs/call_body" }
+      }
+    },
+    "call_tools": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "calls"],
+      "properties": {
+        "type": { "const": "call_tools" },
+        "skill_id": { "type": "string", "minLength": 1 },
+        "calls": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/call" } }
+      }
+    },
+    "call": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proposal_id", "name", "version", "depends_on", "arguments", "argument_sources"],
+      "properties": {
+        "proposal_id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+" },
+        "depends_on": { "type": "array", "items": { "type": "string" } },
+        "arguments": { "type": "object" },
+        "argument_sources": { "type": "object", "additionalProperties": { "$ref": "#/$defs/source" } }
+      }
+    },
+    "call_body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "arguments", "argument_sources"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+" },
+        "arguments": { "type": "object" },
+        "argument_sources": { "type": "object", "additionalProperties": { "$ref": "#/$defs/source" } }
+      }
+    },
+    "source": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "ref", "pointer"],
+          "properties": {
+            "kind": { "const": "obs" },
+            "ref": { "type": "string", "minLength": 1 },
+            "pointer": { "type": "string", "pattern": "^(/.*)?$" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "ref", "quote"],
+          "properties": {
+            "kind": { "const": "msg_span" },
+            "ref": { "type": "string", "minLength": 1 },
+            "quote": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "ref", "pointer"],
+          "properties": {
+            "kind": { "const": "fact" },
+            "ref": { "type": "string", "minLength": 1 },
+            "pointer": { "type": "string", "pattern": "^(/.*)?$" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "ref"],
+          "properties": {
+            "kind": { "const": "capability_default" },
+            "ref": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
+    },
+    "report_blocked": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "reason_code", "message", "missing_capabilities", "missing_resources"],
+      "properties": {
+        "type": { "const": "report_blocked" },
+        "reason_code": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 },
+        "missing_capabilities": { "type": "array", "items": { "type": "string" } },
+        "missing_resources": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "finish": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "outcome", "message", "criteria_results"],
+      "properties": {
+        "type": { "const": "finish" },
+        "outcome": { "enum": ["success", "partial", "failed"] },
+        "message": { "type": "string", "minLength": 1 },
+        "criteria_results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["criterion_id", "status", "evidence_refs"],
+            "properties": {
+              "criterion_id": { "type": "string", "minLength": 1 },
+              "status": { "enum": ["met", "unmet", "unknown"] },
+              "evidence_refs": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      }
+    }
+  }
+}

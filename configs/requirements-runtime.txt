@@ -1,0 +1,7 @@
+# Runtime dependencies exercised by the Harness build (not a full lock file).
+# Python 3.13.5 on Windows was used for the verification run.
+jsonschema==4.26.0
+PyYAML==6.0.3
+
+# Development / test only:
+pytest==9.1.1

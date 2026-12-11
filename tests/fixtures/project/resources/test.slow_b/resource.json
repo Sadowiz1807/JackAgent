@@ -1,0 +1,23 @@
+{
+  "resource_id": "test.slow_b",
+  "path": "resources/test.slow_b/",
+  "version": "1.0.0",
+  "kind": "action",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "test.slow_b",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "test.slow_b"
+  ],
+  "data_sources": [],
+  "permission_scope": [],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "tests"
+}

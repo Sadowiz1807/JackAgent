@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "event/1.0",
+  "title": "event/1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "event_id", "type", "task_id", "turn_id", "causation_id", "timestamp_utc", "revision_after", "payload_version", "payload"],
+  "properties": {
+    "schema_version": { "const": "event/1.0" },
+    "event_id": { "type": "string", "pattern": "^evt_[0-9]{6,}$" },
+    "type": {
+      "enum": [
+        "turn_received", "route_decided", "routing_question_asked", "routing_question_answered",
+        "task_created", "task_updated", "task_status_changed", "budget_granted",
+        "question_asked", "question_answered", "question_superseded", "question_cancelled",
+        "root_requested", "decision_committed", "decision_rejected", "finish_rejected",
+        "call_queued", "call_dispatched", "call_result", "call_unknown", "call_reconciled",
+        "observation_recorded", "memory_proposed", "memory_activated", "memory_reverted",
+        "notification_queued", "notification_delivered", "task_completed_by_harness",
+        "model_version_pinned"
+      ]
+    },
+    "task_id": { "type": ["string", "null"] },
+    "turn_id": { "type": ["string", "null"] },
+    "causation_id": { "type": ["string", "null"] },
+    "timestamp_utc": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$" },
+    "revision_after": { "type": ["integer", "null"], "minimum": 0 },
+    "payload_version": { "type": "integer", "minimum": 1 },
+    "payload": { "type": "object" }
+  }
+}

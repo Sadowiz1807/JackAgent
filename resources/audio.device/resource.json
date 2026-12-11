@@ -1,0 +1,16 @@
+{
+  "resource_id": "audio.device",
+  "path": "resources/audio.device/",
+  "version": "1.0.0",
+  "kind": "data",
+  "status": "active",
+  "provides": [{ "capability": "audio.list_outputs", "version": "1.0.0" }],
+  "requires": [],
+  "lock_keys": ["audio.output"],
+  "data_sources": ["os"],
+  "permission_scope": ["os.audio.read"],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "core"
+}

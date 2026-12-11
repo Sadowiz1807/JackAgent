@@ -1,0 +1,38 @@
+[
+  {
+    "name": "audio.set_volume",
+    "version": "1.0.0",
+    "description": "Đặt mức âm lượng tuyệt đối (0–100%) cho một thiết bị đầu ra, sau đó đọc lại để xác minh.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "device_id": { "type": "string", "minLength": 1 },
+        "level_pct": { "type": "integer", "minimum": 0, "maximum": 100 }
+      },
+      "required": ["device_id", "level_pct"],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "device_id": { "type": "string" },
+        "level_pct": { "type": "integer" },
+        "verified": { "type": "boolean" }
+      },
+      "required": ["device_id", "level_pct", "verified"],
+      "additionalProperties": false
+    },
+    "execution": {
+      "effect": "write",
+      "requires_confirmation": false,
+      "permission_scope": ["os.audio.write"],
+      "resource_templates": ["audio.output/{device_id}"],
+      "idempotency": "keyed",
+      "timeout_ms": 10000,
+      "retry": { "policy": "reconcile_before_retry", "max_attempts": 2 },
+      "cancellation": "before_dispatch",
+      "verification": "readback"
+    },
+    "executor_binding": { "resource_id": "audio.level", "entrypoint": "level:run" }
+  }
+]

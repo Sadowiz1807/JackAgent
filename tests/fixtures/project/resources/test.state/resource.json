@@ -1,0 +1,25 @@
+{
+  "resource_id": "test.state",
+  "path": "resources/test.state/",
+  "version": "1.0.0",
+  "kind": "data",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "test.read_state",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "test.state"
+  ],
+  "data_sources": [
+    "os"
+  ],
+  "permission_scope": [],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "tests"
+}

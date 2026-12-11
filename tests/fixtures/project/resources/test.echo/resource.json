@@ -1,0 +1,23 @@
+{
+  "resource_id": "test.echo",
+  "path": "resources/test.echo/",
+  "version": "1.0.0",
+  "kind": "action",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "test.echo",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "test.echo"
+  ],
+  "data_sources": [],
+  "permission_scope": [],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "tests"
+}

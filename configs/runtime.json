@@ -1,0 +1,34 @@
+{
+  "model": {
+    "model_version": "unset/pending-distillation",
+    "context_limit_tokens": 6144,
+    "max_new_tokens": 512
+  },
+  "policy": {
+    "external_search_enabled": true,
+    "cross_task_context": "explicit_reference_only",
+    "auto_complete_enabled": true,
+    "confirmation_required_effects": ["destructive", "external"],
+    "max_parallel_calls": 1,
+    "skill_enforcement": "strict",
+    "research_lang": "vi_then_en",
+    "research_allow_domains": [],
+    "research_block_domains": []
+  },
+  "budget": {
+    "model_steps": 12,
+    "tool_calls": 20,
+    "research_search": 1,
+    "research_fetch": 3,
+    "research_bytes": 600000
+  },
+  "scheduler": {
+    "lease_ttl_s": 30,
+    "executor_workers": 4,
+    "max_parallel_calls": 1
+  },
+  "resources": {
+    "mode": "real"
+  },
+  "skills_top_k": 8
+}

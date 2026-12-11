@@ -1,0 +1,25 @@
+{
+  "resource_id": "test.devices",
+  "path": "resources/test.devices/",
+  "version": "1.0.0",
+  "kind": "data",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "audio.list_outputs",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "audio.output"
+  ],
+  "data_sources": [
+    "os"
+  ],
+  "permission_scope": [],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "tests"
+}

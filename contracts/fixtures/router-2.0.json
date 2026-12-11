@@ -1,0 +1,11 @@
+{
+  "schema_version": "router/2.0",
+  "turn_id": "turn_0001",
+  "segment_id": "turn_0001:seg_01",
+  "route_type": "new_task",
+  "target_task_id": null,
+  "target_question_id": null,
+  "explicit_target": null,
+  "candidate_task_ids": [],
+  "unresolved_reason": null
+}

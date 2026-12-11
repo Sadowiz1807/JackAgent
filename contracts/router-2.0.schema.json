@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "router/2.0",
+  "title": "router/2.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "turn_id", "segment_id", "route_type", "target_task_id", "target_question_id", "explicit_target", "candidate_task_ids", "unresolved_reason"],
+  "properties": {
+    "schema_version": { "const": "router/2.0" },
+    "turn_id": { "type": "string", "pattern": "^turn_[0-9]{4,}$" },
+    "segment_id": { "type": "string", "minLength": 1 },
+    "route_type": { "enum": ["new_task", "reply", "update", "cancel", "clarify_route"] },
+    "target_task_id": { "type": ["string", "null"] },
+    "target_question_id": { "type": ["string", "null"] },
+    "explicit_target": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "task_id", "surface"],
+          "properties": {
+            "source": { "enum": ["ui", "voice", "text"] },
+            "task_id": { "type": "string", "pattern": "^task_[0-9]+$" },
+            "question_id": { "type": ["string", "null"] },
+            "surface": { "type": "string", "minLength": 1 },
+            "span": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["start", "end"],
+                  "properties": {
+                    "start": { "type": "integer", "minimum": 0 },
+                    "end": { "type": "integer", "minimum": 0 }
+                  }
+                },
+                { "type": "null" }
+              ]
+            }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "candidate_task_ids": { "type": "array", "items": { "type": "string", "pattern": "^task_[0-9]+$" } },
+    "unresolved_reason": {
+      "enum": ["missing_target", "ambiguous_label", "unknown_task", "ambiguous_question", "conflicting_target", null]
+    }
+  }
+}

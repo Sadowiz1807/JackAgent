@@ -1,0 +1,19 @@
+{
+  "question_id": "q_01",
+  "kind": "business",
+  "task_id": "task_1",
+  "turn_id": "turn_0001",
+  "segment_id": null,
+  "version": 1,
+  "status": "presented",
+  "purpose": "missing_argument",
+  "text": "Tác vụ 1 — đặt âm lượng: bạn muốn mức bao nhiêu?",
+  "missing_fields": ["/level_pct"],
+  "argument_context": { "name": "audio.set_volume", "version": "1.0.0" },
+  "choices": [],
+  "allow_free_text": true,
+  "proposal_id": null,
+  "candidate_task_ids": [],
+  "created_revision": 1,
+  "answered_by_turn_id": null
+}

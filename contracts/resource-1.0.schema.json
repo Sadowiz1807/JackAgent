@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "resource/1.0",
+  "title": "resource/1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["resource_id", "path", "version", "kind", "status", "provides", "requires", "lock_keys", "data_sources", "permission_scope", "network", "cache", "model_ref", "owner"],
+  "properties": {
+    "resource_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$" },
+    "path": { "type": "string", "pattern": "^resources/[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+/$" },
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+" },
+    "kind": { "enum": ["action", "data", "model"] },
+    "status": { "enum": ["active", "deprecated"] },
+    "provides": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["capability", "version"],
+        "properties": {
+          "capability": { "type": "string", "minLength": 1 },
+          "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+" }
+        }
+      }
+    },
+    "requires": { "type": "array", "items": { "type": "string" } },
+    "lock_keys": { "type": "array", "items": { "type": "string" } },
+    "data_sources": { "type": "array", "items": { "type": "string" } },
+    "permission_scope": { "type": "array", "items": { "type": "string" } },
+    "network": { "type": "boolean" },
+    "cache": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "ttl_s", "max_bytes", "dir"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "ttl_s": { "type": "integer", "minimum": 1 },
+            "max_bytes": { "type": "integer", "minimum": 1 },
+            "dir": { "type": "string", "pattern": "^data/cache/[A-Za-z0-9_./-]+/$" }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "model_ref": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "version", "hash"],
+          "properties": {
+            "path": { "type": "string", "pattern": "^(model|resources)/" },
+            "version": { "type": "string" },
+            "hash": { "type": "string" }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "owner": { "type": "string", "minLength": 1 }
+  }
+}

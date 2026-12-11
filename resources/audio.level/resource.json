@@ -1,0 +1,16 @@
+{
+  "resource_id": "audio.level",
+  "path": "resources/audio.level/",
+  "version": "1.0.0",
+  "kind": "action",
+  "status": "active",
+  "provides": [{ "capability": "audio.set_volume", "version": "1.0.0" }],
+  "requires": ["audio.device"],
+  "lock_keys": ["audio.output/{device_id}"],
+  "data_sources": ["os"],
+  "permission_scope": ["os.audio.write"],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "core"
+}

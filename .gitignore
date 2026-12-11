@@ -1,1 +1,7 @@
 /.pi
+/model/checkpoints/
+/model/exports/
+/data/
+__pycache__/
+*.py[cod]
+.pytest_cache/

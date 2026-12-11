@@ -1,0 +1,63 @@
+[
+  {
+    "name": "audio.set_volume",
+    "version": "1.0.0",
+    "description": "Đặt âm lượng thiết bị fixture và đọc lại.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "device_id": {
+          "type": "string"
+        },
+        "level_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "device_id",
+        "level_pct"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "device_id": {
+          "type": "string"
+        },
+        "level_pct": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "device_id",
+        "level_pct"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "effect": "write",
+      "requires_confirmation": false,
+      "permission_scope": [
+        "fixture"
+      ],
+      "resource_templates": [
+        "audio.output/{device_id}"
+      ],
+      "idempotency": "keyed",
+      "timeout_ms": 5000,
+      "retry": {
+        "policy": "none",
+        "max_attempts": 1
+      },
+      "cancellation": "before_dispatch",
+      "verification": "readback"
+    },
+    "executor_binding": {
+      "resource_id": "test.volume",
+      "entrypoint": "volume:run"
+    }
+  }
+]

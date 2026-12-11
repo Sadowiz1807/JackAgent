@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "turn-segments/1.0",
+  "title": "turn-segments/1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "turn_id", "segments"],
+  "properties": {
+    "schema_version": { "const": "turn-segments/1.0" },
+    "turn_id": { "type": "string", "pattern": "^turn_[0-9]{4,}$" },
+    "segments": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["segment_id", "source", "explicit_target"],
+        "properties": {
+          "segment_id": { "type": "string", "minLength": 1 },
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ref", "quote", "span"],
+            "properties": {
+              "ref": { "type": "string", "minLength": 1 },
+              "quote": { "type": "string", "minLength": 1 },
+              "span": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["start", "end"],
+                "properties": {
+                  "start": { "type": "integer", "minimum": 0 },
+                  "end": { "type": "integer", "minimum": 0 }
+                }
+              }
+            }
+          },
+          "explicit_target": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["source", "task_id", "surface"],
+                "properties": {
+                  "source": { "enum": ["ui", "voice", "text"] },
+                  "task_id": { "type": "string", "pattern": "^task_[0-9]+$" },
+                  "question_id": { "type": ["string", "null"] },
+                  "surface": { "type": "string", "minLength": 1 },
+                  "span": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["start", "end"],
+                        "properties": {
+                          "start": { "type": "integer", "minimum": 0 },
+                          "end": { "type": "integer", "minimum": 0 }
+                        }
+                      },
+                      { "type": "null" }
+                    ]
+                  }
+                }
+              },
+              { "type": "null" }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

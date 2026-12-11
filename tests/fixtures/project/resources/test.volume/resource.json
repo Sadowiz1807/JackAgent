@@ -1,0 +1,23 @@
+{
+  "resource_id": "test.volume",
+  "path": "resources/test.volume/",
+  "version": "1.0.0",
+  "kind": "action",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "audio.set_volume",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "audio.output/{device_id}"
+  ],
+  "data_sources": [],
+  "permission_scope": [],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "tests"
+}

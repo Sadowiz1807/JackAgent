@@ -1,0 +1,9 @@
+# Versions exercised by the installation smoke test; not a full dependency lock.
+# Existing global PyTorch: torch==2.13.0+cu130 (CUDA wheel index required to reinstall).
+transformers==4.57.6
+peft==0.22.0
+accelerate==1.16.0
+bitsandbytes==0.50.2
+huggingface-hub==0.36.2
+tokenizers==0.22.2
+safetensors==0.8.0

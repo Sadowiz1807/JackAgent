@@ -1,0 +1,57 @@
+[
+  {
+    "name": "test.destructive",
+    "version": "1.0.0",
+    "description": "Xoá một file fixture; cần confirmation.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "deleted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "deleted"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "effect": "destructive",
+      "requires_confirmation": true,
+      "permission_scope": [
+        "fixture"
+      ],
+      "resource_templates": [
+        "test.destructive/{path}"
+      ],
+      "idempotency": "none",
+      "timeout_ms": 5000,
+      "retry": {
+        "policy": "none",
+        "max_attempts": 1
+      },
+      "cancellation": "before_dispatch",
+      "verification": "readback"
+    },
+    "executor_binding": {
+      "resource_id": "test.destructive",
+      "entrypoint": "destroy:run"
+    }
+  }
+]

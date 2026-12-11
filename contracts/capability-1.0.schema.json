@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "capability/1.0",
+  "title": "capability/1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "version", "description", "input_schema", "output_schema", "execution", "executor_binding"],
+  "properties": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$" },
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+" },
+    "description": { "type": "string", "minLength": 1 },
+    "input_schema": { "type": "object" },
+    "output_schema": { "type": "object" },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["effect", "requires_confirmation", "permission_scope", "resource_templates", "idempotency", "timeout_ms", "retry", "cancellation", "verification"],
+      "properties": {
+        "effect": { "enum": ["read", "write", "destructive", "external"] },
+        "requires_confirmation": { "type": "boolean" },
+        "permission_scope": { "type": "array", "items": { "type": "string" } },
+        "resource_templates": { "type": "array", "items": { "type": "string" } },
+        "idempotency": { "enum": ["none", "keyed", "natural"] },
+        "timeout_ms": { "type": "integer", "minimum": 1 },
+        "retry": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["policy", "max_attempts"],
+          "properties": {
+            "policy": { "enum": ["none", "reconcile_before_retry", "safe_retry"] },
+            "max_attempts": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "cancellation": { "enum": ["before_dispatch", "cooperative", "none"] },
+        "verification": { "enum": ["readback", "output_assert", "none"] }
+      }
+    },
+    "executor_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resource_id", "entrypoint"],
+      "properties": {
+        "resource_id": { "type": "string", "minLength": 1 },
+        "entrypoint": { "type": "string", "pattern": "^[A-Za-z0-9_.]+:[A-Za-z_][A-Za-z0-9_]*$" }
+      }
+    }
+  }
+}

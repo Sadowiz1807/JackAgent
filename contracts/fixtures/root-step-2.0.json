@@ -1,0 +1,48 @@
+{
+  "schema_version": "root-step/2.0",
+  "request_id": "req_001",
+  "task_id": "task_1",
+  "task_revision": 1,
+  "snapshot_id": "snap_0123456789ab",
+  "trigger": { "type": "user_request", "event_id": "evt_000001", "turn_id": "turn_0001", "payload": {} },
+  "task": {
+    "task_id": "task_1",
+    "label": "Tác vụ 1 — đặt âm lượng",
+    "goal": "Đặt âm lượng loa chính theo mức người dùng chọn.",
+    "status": "READY",
+    "revision": 1,
+    "acceptance_criteria": [
+      { "criterion_id": "c1", "text": "Âm lượng bằng 30%.", "required": true, "kind": "action_state", "verification": "readback" }
+    ],
+    "facts": [],
+    "open_questions": [],
+    "steps": [],
+    "pending_calls": []
+  },
+  "latest_message": {
+    "id": "msg_0001",
+    "turn_id": "turn_0001",
+    "text_raw": "Đặt âm lượng 30%",
+    "text_normalized": "đặt âm lượng 30%",
+    "explicit_target": null,
+    "reply_to": null,
+    "asr": null
+  },
+  "observations": [],
+  "skills": [],
+  "capabilities": [],
+  "retrieved_memory": [],
+  "recent_steps": [],
+  "budget": { "model_steps_remaining": 12, "tool_calls_remaining": 20, "context_tokens_remaining": 5800 },
+  "policy": {
+    "external_search_enabled": true,
+    "cross_task_context": "explicit_reference_only",
+    "auto_complete_enabled": true,
+    "confirmation_required_effects": ["destructive", "external"],
+    "max_parallel_calls": 1,
+    "skill_enforcement": "strict",
+    "research_lang": "vi_then_en",
+    "research_allow_domains": [],
+    "research_block_domains": []
+  }
+}

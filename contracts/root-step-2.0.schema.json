@@ -1,0 +1,390 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "root-step/2.0",
+  "title": "root-step/2.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "request_id",
+    "task_id",
+    "task_revision",
+    "snapshot_id",
+    "trigger",
+    "task",
+    "latest_message",
+    "observations",
+    "skills",
+    "capabilities",
+    "retrieved_memory",
+    "recent_steps",
+    "budget",
+    "policy"
+  ],
+  "properties": {
+    "schema_version": { "const": "root-step/2.0" },
+    "request_id": { "type": "string", "pattern": "^req_[0-9]{3,}$" },
+    "task_id": { "type": "string", "pattern": "^task_[0-9]+$" },
+    "task_revision": { "type": "integer", "minimum": 0 },
+    "snapshot_id": { "type": "string", "pattern": "^snap_[0-9a-f]{12}$" },
+    "trigger": { "$ref": "#/$defs/trigger" },
+    "task": { "$ref": "#/$defs/task" },
+    "latest_message": { "oneOf": [{ "$ref": "#/$defs/latest_message" }, { "type": "null" }] },
+    "observations": { "type": "array", "items": { "$ref": "#/$defs/observation" } },
+    "skills": { "type": "array", "items": { "$ref": "#/$defs/skill" } },
+    "capabilities": { "type": "array", "items": { "$ref": "#/$defs/capability" } },
+    "retrieved_memory": { "type": "array", "items": { "$ref": "#/$defs/memory" } },
+    "recent_steps": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/recent_step" } },
+    "budget": { "$ref": "#/$defs/budget" },
+    "policy": { "$ref": "#/$defs/policy" }
+  },
+  "$defs": {
+    "trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "event_id", "payload"],
+      "properties": {
+        "type": {
+          "enum": ["user_request", "user_reply", "tool_result", "recovery", "resource_changed", "validation_error", "finish_rejected"]
+        },
+        "event_id": { "type": "string", "pattern": "^evt_[0-9]{6,}$" },
+        "turn_id": { "type": ["string", "null"] },
+        "payload": { "type": "object" }
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["task_id", "label", "goal", "status", "revision", "acceptance_criteria", "facts", "open_questions", "steps", "pending_calls"],
+      "properties": {
+        "task_id": { "type": "string", "pattern": "^task_[0-9]+$" },
+        "label": { "type": "string", "minLength": 1 },
+        "goal": { "type": "string", "minLength": 1 },
+        "status": {
+          "enum": ["CREATED", "READY", "RUNNING", "WAITING_TOOL", "WAITING_USER", "BLOCKED", "RECOVERING", "CANCELLING", "COMPLETED", "FAILED", "CANCELLED"]
+        },
+        "revision": { "type": "integer", "minimum": 0 },
+        "acceptance_criteria": { "type": "array", "items": { "$ref": "#/$defs/criterion" } },
+        "facts": { "type": "array", "items": { "$ref": "#/$defs/fact" } },
+        "open_questions": { "type": "array", "items": { "$ref": "#/$defs/open_question" } },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/step" } },
+        "pending_calls": { "type": "array", "items": { "$ref": "#/$defs/pending_call" } },
+        "derived_from_task_id": { "type": ["string", "null"] }
+      }
+    },
+    "criterion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["criterion_id", "text", "required", "kind", "verification"],
+      "properties": {
+        "criterion_id": { "type": "string", "minLength": 1 },
+        "text": { "type": "string", "minLength": 1 },
+        "required": { "type": "boolean" },
+        "kind": { "enum": ["action_state", "informational"] },
+        "verification": { "enum": ["readback", "output_assert", "none"] }
+      }
+    },
+    "fact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "value", "source_ref", "source_revision", "as_of"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1 },
+        "value": {},
+        "source_ref": { "type": "string", "minLength": 1 },
+        "source_revision": { "type": "integer", "minimum": 0 },
+        "as_of": { "type": "string", "minLength": 1 },
+        "memory_provenance": { "$ref": "#/$defs/memory_provenance" }
+      }
+    },
+    "memory_provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["memory_id", "version", "scope", "source_event_ids", "status", "checked_at"],
+      "properties": {
+        "memory_id": { "type": "string", "pattern": "^mem_[0-9]{3,}$" },
+        "version": { "type": "integer", "minimum": 1 },
+        "scope": { "type": "object" },
+        "source_event_ids": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "status": { "enum": ["active"] },
+        "checked_at": { "type": "string", "minLength": 1 }
+      }
+    },
+    "open_question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["question_id", "kind", "purpose", "version", "status"],
+      "properties": {
+        "question_id": { "type": "string", "pattern": "^(q|rq)_[0-9]{2,}$" },
+        "kind": { "enum": ["business", "confirmation", "routing"] },
+        "purpose": { "enum": ["missing_argument", "ambiguity", "confirmation", "clarification"] },
+        "version": { "type": "integer", "minimum": 1 },
+        "status": { "enum": ["queued", "presented", "answered", "superseded", "cancelled"] }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["step_id", "status", "capability", "depends_on"],
+      "properties": {
+        "step_id": { "type": "string", "minLength": 1 },
+        "status": { "enum": ["PROPOSED", "QUEUED", "DISPATCHING", "DISPATCHED", "STOP_REQUESTED", "SUCCEEDED", "FAILED", "STOPPED", "CANCELLED", "SKIPPED", "UNKNOWN", "RECONCILING"] },
+        "capability": { "type": "string", "minLength": 1 },
+        "depends_on": { "type": "array", "items": { "type": "string" } },
+        "result_ref": { "type": ["string", "null"] }
+      }
+    },
+    "pending_call": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["call_id", "capability", "status"],
+      "properties": {
+        "call_id": { "type": "string", "pattern": "^call_[0-9]{3,}$" },
+        "capability": { "type": "string", "minLength": 1 },
+        "status": { "enum": ["PROPOSED", "QUEUED", "DISPATCHING", "DISPATCHED", "STOP_REQUESTED", "UNKNOWN", "RECONCILING"] }
+      }
+    },
+    "latest_message": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "turn_id", "text_raw", "text_normalized", "explicit_target", "reply_to", "asr"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "turn_id": { "type": "string", "minLength": 1 },
+        "text_raw": { "type": "string" },
+        "text_normalized": { "type": "string" },
+        "explicit_target": { "oneOf": [{ "$ref": "#/$defs/explicit_target" }, { "type": "null" }] },
+        "reply_to": { "oneOf": [{ "$ref": "#/$defs/reply_to" }, { "type": "null" }] },
+        "asr": { "oneOf": [{ "$ref": "#/$defs/asr" }, { "type": "null" }] }
+      }
+    },
+    "explicit_target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "task_id", "surface"],
+      "properties": {
+        "source": { "enum": ["ui", "voice", "text"] },
+        "task_id": { "type": "string", "pattern": "^task_[0-9]+$" },
+        "question_id": { "type": ["string", "null"] },
+        "surface": { "type": "string", "minLength": 1 },
+        "span": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["start", "end"],
+              "properties": {
+                "start": { "type": "integer", "minimum": 0 },
+                "end": { "type": "integer", "minimum": 0 }
+              }
+            },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "reply_to": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["question_id", "version"],
+      "properties": {
+        "question_id": { "type": "string", "pattern": "^(q|rq)_[0-9]{2,}$" },
+        "version": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "asr": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["utterance_id", "language", "confidence"],
+      "properties": {
+        "utterance_id": { "type": "string", "minLength": 1 },
+        "language": { "type": ["string", "null"] },
+        "confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
+      }
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source", "source_event_ids", "observed_at", "revision", "trust", "data"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "source": { "type": "string", "minLength": 1 },
+        "source_event_ids": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "observed_at": { "type": "string", "minLength": 1 },
+        "revision": { "type": "integer", "minimum": 0 },
+        "trust": { "enum": ["local_state", "tool_output", "web", "derived", "user_stated"] },
+        "resource": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["key", "revision"],
+          "properties": {
+            "key": { "type": "string", "minLength": 1 },
+            "revision": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "derived_from": { "type": "array", "items": { "type": "string" } },
+        "verification": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "method"],
+          "properties": {
+            "status": { "enum": ["verified", "failed", "unknown"] },
+            "method": { "enum": ["readback", "output_assert"] },
+            "source_event_ids": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "data": { "type": "object" }
+      }
+    },
+    "skill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["skill_id", "version", "kind", "status", "trigger", "variables", "steps", "completion_checks", "allowed_capabilities"],
+      "properties": {
+        "skill_id": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+" },
+        "kind": { "enum": ["executable", "advisory"] },
+        "status": { "const": "validated" },
+        "trigger": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["description", "examples"],
+          "properties": {
+            "description": { "type": "string", "minLength": 1 },
+            "examples": { "type": "array", "minItems": 3, "items": { "type": "string" } }
+          }
+        },
+        "variables": { "type": "array", "items": { "$ref": "#/$defs/variable" } },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/skill_step" } },
+        "completion_checks": { "type": "array", "items": { "$ref": "#/$defs/completion_check" } },
+        "allowed_capabilities": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "variable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "required", "resolution"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+        "type": { "enum": ["string", "integer", "number", "boolean", "string[]", "object"] },
+        "required": { "type": "boolean" },
+        "resolution": { "enum": ["from_user", "from_observation", "from_fact", "from_question", "constant"] }
+      }
+    },
+    "skill_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["step_id", "capability", "args", "depends_on", "on_failure"],
+      "properties": {
+        "step_id": { "type": "string", "minLength": 1 },
+        "capability": { "type": "string", "minLength": 1 },
+        "args": { "type": "object" },
+        "depends_on": { "type": "array", "items": { "type": "string" } },
+        "on_failure": { "enum": ["abort", "ask_user", "continue"] }
+      }
+    },
+    "completion_check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["check_id", "kind", "expr"],
+      "properties": {
+        "check_id": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["readback", "state_assert", "output_assert"] },
+        "expr": { "type": "string", "minLength": 1 }
+      }
+    },
+    "capability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "description", "input_schema", "output_schema", "execution"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+" },
+        "description": { "type": "string", "minLength": 1 },
+        "input_schema": { "type": "object" },
+        "output_schema": { "type": "object" },
+        "execution": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["effect", "requires_confirmation", "idempotency", "timeout_ms", "verification"],
+          "properties": {
+            "effect": { "enum": ["read", "write", "destructive", "external"] },
+            "requires_confirmation": { "type": "boolean" },
+            "idempotency": { "enum": ["none", "keyed", "natural"] },
+            "timeout_ms": { "type": "integer", "minimum": 1 },
+            "verification": { "enum": ["readback", "output_assert", "none"] }
+          }
+        }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["memory_id", "version", "kind", "scope", "key", "value", "source_event_ids", "undo_available"],
+      "properties": {
+        "memory_id": { "type": "string", "pattern": "^mem_[0-9]{3,}$" },
+        "version": { "type": "integer", "minimum": 1 },
+        "kind": { "type": "string", "minLength": 1 },
+        "scope": { "type": "object" },
+        "key": { "type": "string", "minLength": 1 },
+        "value": {},
+        "source_event_ids": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "undo_available": { "type": "boolean" }
+      }
+    },
+    "recent_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_id", "step_id", "type"],
+      "properties": {
+        "event_id": { "type": "string", "minLength": 1 },
+        "step_id": { "type": ["string", "null"] },
+        "type": { "type": "string", "minLength": 1 }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model_steps_remaining", "tool_calls_remaining", "context_tokens_remaining"],
+      "properties": {
+        "model_steps_remaining": { "type": "integer", "minimum": 0 },
+        "tool_calls_remaining": { "type": "integer", "minimum": 0 },
+        "context_tokens_remaining": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "external_search_enabled",
+        "cross_task_context",
+        "auto_complete_enabled",
+        "confirmation_required_effects",
+        "max_parallel_calls",
+        "skill_enforcement",
+        "research_lang",
+        "research_allow_domains",
+        "research_block_domains"
+      ],
+      "properties": {
+        "external_search_enabled": { "type": "boolean" },
+        "cross_task_context": { "const": "explicit_reference_only" },
+        "auto_complete_enabled": { "type": "boolean" },
+        "confirmation_required_effects": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["read", "write", "destructive", "external"] },
+          "allOf": [
+            { "contains": { "const": "destructive" } },
+            { "contains": { "const": "external" } }
+          ]
+        },
+        "max_parallel_calls": { "type": "integer", "minimum": 1 },
+        "skill_enforcement": { "enum": ["strict", "advisory"] },
+        "research_lang": { "const": "vi_then_en" },
+        "research_allow_domains": { "type": "array", "items": { "type": "string" } },
+        "research_block_domains": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

@@ -1,0 +1,51 @@
+[
+  {
+    "name": "test.read_state",
+    "version": "1.0.0",
+    "description": "Đọc trạng thái giả lập của máy (fixture).",
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string"
+        },
+        "platform": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "platform"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "effect": "read",
+      "requires_confirmation": false,
+      "permission_scope": [
+        "fixture"
+      ],
+      "resource_templates": [
+        "test.state"
+      ],
+      "idempotency": "natural",
+      "timeout_ms": 5000,
+      "retry": {
+        "policy": "none",
+        "max_attempts": 1
+      },
+      "cancellation": "before_dispatch",
+      "verification": "none"
+    },
+    "executor_binding": {
+      "resource_id": "test.state",
+      "entrypoint": "state:run"
+    }
+  }
+]

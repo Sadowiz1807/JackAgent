@@ -1,0 +1,27 @@
+{
+  "repo_id": "Qwen/Qwen3-1.7B",
+  "revision": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+  "path": "model/checkpoints/qwen3-1.7b-base",
+  "test": "installation_only_not_training_quality",
+  "packages": {
+    "torch": "2.13.0+cu130",
+    "transformers": "4.57.6",
+    "peft": "0.22.0",
+    "accelerate": "1.16.0",
+    "bitsandbytes": "0.50.2",
+    "huggingface_hub": "0.36.2",
+    "tokenizers": "0.22.2"
+  },
+  "inference_seconds": 1.3706814999968628,
+  "output": "Dưới đây là phản hồi yêu cầu bạn chuyển đổi sang JSON:\n\n```json\n{\"ready\": true}\n```",
+  "json_valid": false,
+  "generation_nonempty": true,
+  "loss_finite": true,
+  "gradient_present": true,
+  "trainable_parameters": 17432576,
+  "peak_allocated_bytes": 2604231680,
+  "peak_reserved_bytes": 3682598912,
+  "optimizer_steps": 0,
+  "status": "passed",
+  "contract_quality_verified": false
+}

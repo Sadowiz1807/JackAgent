@@ -1,0 +1,61 @@
+[
+  {
+    "name": "test.write",
+    "version": "1.0.0",
+    "description": "Ghi file trong data/test_files và đọc lại (fixture write).",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "content"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "bytes"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "effect": "write",
+      "requires_confirmation": false,
+      "permission_scope": [
+        "fixture"
+      ],
+      "resource_templates": [
+        "test.file/{path}"
+      ],
+      "idempotency": "keyed",
+      "timeout_ms": 5000,
+      "retry": {
+        "policy": "none",
+        "max_attempts": 1
+      },
+      "cancellation": "before_dispatch",
+      "verification": "readback"
+    },
+    "executor_binding": {
+      "resource_id": "test.write",
+      "entrypoint": "write:run"
+    }
+  }
+]

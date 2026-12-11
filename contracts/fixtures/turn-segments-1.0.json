@@ -1,0 +1,16 @@
+{
+  "schema_version": "turn-segments/1.0",
+  "turn_id": "turn_0001",
+  "segments": [
+    {
+      "segment_id": "turn_0001:seg_01",
+      "source": { "ref": "turn_0001", "quote": "mở A", "span": { "start": 0, "end": 4 } },
+      "explicit_target": null
+    },
+    {
+      "segment_id": "turn_0001:seg_02",
+      "source": { "ref": "turn_0001", "quote": "đặt B", "span": { "start": 8, "end": 13 } },
+      "explicit_target": null
+    }
+  ]
+}

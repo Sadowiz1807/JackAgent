@@ -1,0 +1,57 @@
+[
+  {
+    "name": "test.web_search",
+    "version": "1.0.0",
+    "description": "Tìm kiếm giả lập (fixture research read-only).",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "results": {
+          "type": "array"
+        },
+        "citation": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "results",
+        "citation"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "effect": "read",
+      "requires_confirmation": false,
+      "permission_scope": [
+        "fixture"
+      ],
+      "resource_templates": [
+        "net.http"
+      ],
+      "idempotency": "natural",
+      "timeout_ms": 5000,
+      "retry": {
+        "policy": "none",
+        "max_attempts": 1
+      },
+      "cancellation": "before_dispatch",
+      "verification": "none"
+    },
+    "executor_binding": {
+      "resource_id": "test.search",
+      "entrypoint": "search:run"
+    }
+  }
+]

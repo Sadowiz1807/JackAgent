@@ -1,0 +1,15 @@
+{
+  "schema_version": "root-decision/2.0",
+  "request_id": "req_001",
+  "task_id": "task_1",
+  "task_revision": 1,
+  "decision": {
+    "type": "finish",
+    "outcome": "success",
+    "message": "Đã hoàn tất.",
+    "criteria_results": [
+      { "criterion_id": "c1", "status": "met", "evidence_refs": ["obs_volume"] }
+    ]
+  },
+  "evidence_refs": ["obs_volume"]
+}

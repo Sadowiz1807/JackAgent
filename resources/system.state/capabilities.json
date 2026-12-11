@@ -1,0 +1,34 @@
+[
+  {
+    "name": "system.read_state",
+    "version": "1.0.0",
+    "description": "Đọc trạng thái máy cục bộ (platform, CPU, RAM, đĩa). Chỉ đọc, không thay đổi hệ thống.",
+    "input_schema": { "type": "object", "properties": {}, "required": [], "additionalProperties": false },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "platform": { "type": "string" },
+        "release": { "type": "string" },
+        "machine": { "type": "string" },
+        "cpu_count": { "type": "integer" },
+        "memory_total_mb": { "type": "integer" },
+        "disk_free_mb": { "type": "integer" },
+        "uptime_s": { "type": "integer" }
+      },
+      "required": ["platform", "release", "machine", "cpu_count", "memory_total_mb", "disk_free_mb", "uptime_s"],
+      "additionalProperties": false
+    },
+    "execution": {
+      "effect": "read",
+      "requires_confirmation": false,
+      "permission_scope": ["os.read"],
+      "resource_templates": ["system.state"],
+      "idempotency": "natural",
+      "timeout_ms": 5000,
+      "retry": { "policy": "none", "max_attempts": 1 },
+      "cancellation": "before_dispatch",
+      "verification": "none"
+    },
+    "executor_binding": { "resource_id": "system.state", "entrypoint": "state:run" }
+  }
+]

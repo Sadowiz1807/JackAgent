@@ -1,0 +1,47 @@
+[
+  {
+    "name": "test.slow_a",
+    "version": "1.0.0",
+    "description": "Tác vụ chậm A dùng cho test khoá.",
+    "input_schema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "slept": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "slept"
+      ],
+      "additionalProperties": false
+    },
+    "execution": {
+      "effect": "read",
+      "requires_confirmation": false,
+      "permission_scope": [
+        "fixture"
+      ],
+      "resource_templates": [
+        "test.slow_a"
+      ],
+      "idempotency": "natural",
+      "timeout_ms": 5000,
+      "retry": {
+        "policy": "none",
+        "max_attempts": 1
+      },
+      "cancellation": "before_dispatch",
+      "verification": "none"
+    },
+    "executor_binding": {
+      "resource_id": "test.slow_a",
+      "entrypoint": "slow:run_a"
+    }
+  }
+]

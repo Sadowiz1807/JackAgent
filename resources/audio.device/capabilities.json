@@ -1,0 +1,37 @@
+[
+  {
+    "name": "audio.list_outputs",
+    "version": "1.0.0",
+    "description": "Liệt kê thiết bị âm lượng đầu ra và ID mặc định. Chỉ đọc danh mục thiết bị.",
+    "input_schema": { "type": "object", "properties": {}, "required": [], "additionalProperties": false },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "devices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": { "device_id": { "type": "string" }, "label": { "type": "string" } },
+            "required": ["device_id", "label"],
+            "additionalProperties": false
+          }
+        },
+        "default_id": { "type": "string" }
+      },
+      "required": ["devices", "default_id"],
+      "additionalProperties": false
+    },
+    "execution": {
+      "effect": "read",
+      "requires_confirmation": false,
+      "permission_scope": ["os.audio.read"],
+      "resource_templates": ["audio.output"],
+      "idempotency": "natural",
+      "timeout_ms": 8000,
+      "retry": { "policy": "none", "max_attempts": 1 },
+      "cancellation": "before_dispatch",
+      "verification": "none"
+    },
+    "executor_binding": { "resource_id": "audio.device", "entrypoint": "devices:run" }
+  }
+]
