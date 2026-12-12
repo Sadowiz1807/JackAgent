@@ -1,0 +1,32 @@
+{
+  "resource_id": "clipboard",
+  "path": "resources/clipboard/",
+  "version": "1.0.0",
+  "kind": "action",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "clipboard.read",
+      "version": "1.0.0"
+    },
+    {
+      "capability": "clipboard.write",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "clipboard"
+  ],
+  "data_sources": [
+    "os"
+  ],
+  "permission_scope": [
+    "os.clipboard.read",
+    "os.clipboard.write"
+  ],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "core"
+}

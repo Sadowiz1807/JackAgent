@@ -1,0 +1,65 @@
+[
+  {
+    "name": "app.launch",
+    "version": "1.0.0",
+    "description": "app.launch: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "application": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "application"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request_sent": {
+          "type": "boolean"
+        },
+        "pid": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "running": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "request_sent",
+        "pid",
+        "running"
+      ]
+    },
+    "execution": {
+      "effect": "write",
+      "requires_confirmation": false,
+      "permission_scope": [
+        "os.apps.launch"
+      ],
+      "resource_templates": [
+        "app.launcher"
+      ],
+      "idempotency": "none",
+      "timeout_ms": 15000,
+      "retry": {
+        "policy": "none",
+        "max_attempts": 1
+      },
+      "cancellation": "before_dispatch",
+      "verification": "output_assert"
+    },
+    "executor_binding": {
+      "resource_id": "app.launcher",
+      "entrypoint": "launcher:run"
+    }
+  }
+]

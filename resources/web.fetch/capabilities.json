@@ -1,0 +1,72 @@
+[
+  {
+    "name": "web.read",
+    "version": "1.0.0",
+    "description": "web.read: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "url"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fetched_at": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bytes": {
+          "type": "integer"
+        },
+        "from_cache": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text",
+        "url",
+        "fetched_at",
+        "bytes",
+        "from_cache"
+      ]
+    },
+    "execution": {
+      "effect": "read",
+      "requires_confirmation": false,
+      "permission_scope": [
+        "net.read"
+      ],
+      "resource_templates": [
+        "web.fetch"
+      ],
+      "idempotency": "natural",
+      "timeout_ms": 15000,
+      "retry": {
+        "policy": "none",
+        "max_attempts": 1
+      },
+      "cancellation": "before_dispatch",
+      "verification": "none"
+    },
+    "executor_binding": {
+      "resource_id": "web.fetch",
+      "entrypoint": "fetch:run"
+    }
+  }
+]

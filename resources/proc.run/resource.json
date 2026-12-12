@@ -1,0 +1,27 @@
+{
+  "resource_id": "proc.run",
+  "path": "resources/proc.run/",
+  "version": "1.0.0",
+  "kind": "action",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "proc.run",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "proc.run"
+  ],
+  "data_sources": [
+    "os"
+  ],
+  "permission_scope": [
+    "os.process.execute"
+  ],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "core"
+}

@@ -1,0 +1,89 @@
+[
+  {
+    "name": "files.index",
+    "version": "1.0.0",
+    "description": "files.index: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "root": {
+          "type": "string",
+          "minLength": 1
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "root"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "is_directory": {
+                "type": "boolean"
+              },
+              "is_symlink": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "path",
+              "is_directory",
+              "is_symlink"
+            ]
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "entries",
+        "truncated"
+      ]
+    },
+    "execution": {
+      "effect": "read",
+      "requires_confirmation": false,
+      "permission_scope": [
+        "os.files.read"
+      ],
+      "resource_templates": [
+        "files.index"
+      ],
+      "idempotency": "natural",
+      "timeout_ms": 15000,
+      "retry": {
+        "policy": "none",
+        "max_attempts": 1
+      },
+      "cancellation": "before_dispatch",
+      "verification": "none"
+    },
+    "executor_binding": {
+      "resource_id": "files.index",
+      "entrypoint": "index:run"
+    }
+  }
+]

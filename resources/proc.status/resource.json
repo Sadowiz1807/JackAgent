@@ -1,0 +1,27 @@
+{
+  "resource_id": "proc.status",
+  "path": "resources/proc.status/",
+  "version": "1.0.0",
+  "kind": "data",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "proc.status",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "proc.status"
+  ],
+  "data_sources": [
+    "os"
+  ],
+  "permission_scope": [
+    "os.process.read"
+  ],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "core"
+}

@@ -198,6 +198,8 @@ class SnapshotBuilder:
             "budget": self._budget(task, limit, 0, output_reserve),
             "policy": self._policy(),
         }
+        if any(skill.get('flow_variants') for skill in skills):
+            summary['schema_version'] = 'root-step/2.1'
         summary = self._fit(summary, limit, output_reserve, template)
         final_id = snapshot_id(summary)
         summary["snapshot_id"] = final_id

@@ -1,0 +1,27 @@
+{
+  "resource_id": "app.catalog",
+  "path": "resources/app.catalog/",
+  "version": "1.0.0",
+  "kind": "data",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "app.list",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "app.catalog"
+  ],
+  "data_sources": [
+    "os"
+  ],
+  "permission_scope": [
+    "os.apps.read"
+  ],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "core"
+}

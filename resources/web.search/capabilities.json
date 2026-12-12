@@ -1,0 +1,81 @@
+[
+  {
+    "name": "web.search",
+    "version": "1.0.0",
+    "description": "web.search: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        }
+      },
+      "required": [
+        "query"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "title"
+            ]
+          }
+        },
+        "bytes": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "results",
+        "bytes"
+      ]
+    },
+    "execution": {
+      "effect": "read",
+      "requires_confirmation": false,
+      "permission_scope": [
+        "net.read"
+      ],
+      "resource_templates": [
+        "web.search"
+      ],
+      "idempotency": "natural",
+      "timeout_ms": 15000,
+      "retry": {
+        "policy": "none",
+        "max_attempts": 1
+      },
+      "cancellation": "before_dispatch",
+      "verification": "none"
+    },
+    "executor_binding": {
+      "resource_id": "web.search",
+      "entrypoint": "search:run"
+    }
+  }
+]

@@ -749,7 +749,8 @@ smodel/                          ← project root (working directory)
 │  ├─ event-1.0.schema.json
 │  ├─ capability-1.0.schema.json
 │  ├─ skill-compiled-1.0.schema.json
-│  ├─ resource-1.0.schema.json
+│  ├─ resource-1.1.schema.json   ← loader hiện hành, hỗ trợ clipboard
+│  ├─ resource-1.0.schema.json   ← schema lịch sử
 │  ├─ dataset-root-sft-2.0.schema.json
 │  ├─ serialize.py              ← serialize_canonical / serialize_prompt
 │  └─ fixtures/

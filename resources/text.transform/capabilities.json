@@ -1,0 +1,72 @@
+[
+  {
+    "name": "text.summarize",
+    "version": "1.0.0",
+    "description": "text.summarize: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100000
+        },
+        "sentences": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_sentence_indices": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "summary",
+        "method",
+        "source_sentence_indices"
+      ]
+    },
+    "execution": {
+      "effect": "read",
+      "requires_confirmation": false,
+      "permission_scope": [
+        "local.text.read"
+      ],
+      "resource_templates": [
+        "text.transform"
+      ],
+      "idempotency": "natural",
+      "timeout_ms": 15000,
+      "retry": {
+        "policy": "none",
+        "max_attempts": 1
+      },
+      "cancellation": "before_dispatch",
+      "verification": "none"
+    },
+    "executor_binding": {
+      "resource_id": "text.transform",
+      "entrypoint": "transform:run"
+    }
+  }
+]

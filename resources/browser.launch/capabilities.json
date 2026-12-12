@@ -1,0 +1,70 @@
+[
+  {
+    "name": "browser.open_url",
+    "version": "1.0.0",
+    "description": "browser.open_url: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "browser_path": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "url"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request_sent": {
+          "type": "boolean"
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pid": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "request_sent",
+        "target",
+        "pid"
+      ]
+    },
+    "execution": {
+      "effect": "write",
+      "requires_confirmation": false,
+      "permission_scope": [
+        "os.browser.open"
+      ],
+      "resource_templates": [
+        "browser.launch"
+      ],
+      "idempotency": "none",
+      "timeout_ms": 15000,
+      "retry": {
+        "policy": "none",
+        "max_attempts": 1
+      },
+      "cancellation": "before_dispatch",
+      "verification": "output_assert"
+    },
+    "executor_binding": {
+      "resource_id": "browser.launch",
+      "entrypoint": "browser:run"
+    }
+  }
+]

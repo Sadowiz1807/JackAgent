@@ -109,14 +109,30 @@ def _verify_observation(
         if not source_events:
             return VerifierResult(False, "verification has no source event")
         if event_get is not None:
+            matched_result = False
             for event_id in source_events:
                 event = event_get(event_id)
                 if event is None:
                     return VerifierResult(False, f"unknown evidence event {event_id}")
                 if event.get("task_id") != snapshot["task_id"]:
                     return VerifierResult(False, "evidence event belongs to another task")
-                if event.get("type") == "call_result" and event.get("payload", {}).get("status") != "succeeded":
+                if event.get("type") != "call_result":
+                    if event.get("type") == "call_reconciled":
+                        continue  # Recovery also includes its successful call_result.
+                    return VerifierResult(False, "evidence event is not a call result")
+                payload = event.get("payload", {})
+                if payload.get("status") != "succeeded":
                     return VerifierResult(False, "evidence event is not a successful call result")
+                if payload.get("observation_id") != observation.get("id"):
+                    return VerifierResult(False, "call result belongs to another observation")
+                if payload.get("data") != observation.get("data"):
+                    return VerifierResult(False, "observation data differs from call result")
+                result_verification = payload.get("verification") or {}
+                if result_verification.get("status") != "verified" or result_verification.get("method") != verification.get("method"):
+                    return VerifierResult(False, "call result does not attest observation verification")
+                matched_result = True
+            if not matched_result:
+                return VerifierResult(False, "no successful bound call result")
         if int(observation.get("revision", 0)) > int(snapshot["task_revision"]):
             return VerifierResult(False, "observation revision is from the future")
         minimum = config.get("min_revision")

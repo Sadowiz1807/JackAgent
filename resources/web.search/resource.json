@@ -1,0 +1,32 @@
+{
+  "resource_id": "web.search",
+  "path": "resources/web.search/",
+  "version": "1.0.0",
+  "kind": "data",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "web.search",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "web.search"
+  ],
+  "data_sources": [
+    "web"
+  ],
+  "permission_scope": [
+    "net.read"
+  ],
+  "network": true,
+  "cache": {
+    "enabled": true,
+    "ttl_s": 86400,
+    "max_bytes": 20971520,
+    "dir": "data/cache/web/"
+  },
+  "model_ref": null,
+  "owner": "core"
+}

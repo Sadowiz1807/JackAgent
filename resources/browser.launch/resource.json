@@ -1,0 +1,27 @@
+{
+  "resource_id": "browser.launch",
+  "path": "resources/browser.launch/",
+  "version": "1.0.0",
+  "kind": "action",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "browser.open_url",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "browser.launch"
+  ],
+  "data_sources": [
+    "os"
+  ],
+  "permission_scope": [
+    "os.browser.open"
+  ],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "core"
+}

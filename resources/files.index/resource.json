@@ -1,0 +1,27 @@
+{
+  "resource_id": "files.index",
+  "path": "resources/files.index/",
+  "version": "1.0.0",
+  "kind": "data",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "files.index",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "files.index"
+  ],
+  "data_sources": [
+    "os"
+  ],
+  "permission_scope": [
+    "os.files.read"
+  ],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "core"
+}

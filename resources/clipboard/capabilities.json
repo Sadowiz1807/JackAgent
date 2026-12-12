@@ -1,0 +1,99 @@
+[
+  {
+    "name": "clipboard.read",
+    "version": "1.0.0",
+    "description": "clipboard.read: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "execution": {
+      "effect": "read",
+      "requires_confirmation": false,
+      "permission_scope": [
+        "os.clipboard.read"
+      ],
+      "resource_templates": [
+        "clipboard"
+      ],
+      "idempotency": "natural",
+      "timeout_ms": 15000,
+      "retry": {
+        "policy": "none",
+        "max_attempts": 1
+      },
+      "cancellation": "before_dispatch",
+      "verification": "none"
+    },
+    "executor_binding": {
+      "resource_id": "clipboard",
+      "entrypoint": "clipboard:read"
+    }
+  },
+  {
+    "name": "clipboard.write",
+    "version": "1.0.0",
+    "description": "clipboard.write: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 100000
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "execution": {
+      "effect": "write",
+      "requires_confirmation": false,
+      "permission_scope": [
+        "os.clipboard.write"
+      ],
+      "resource_templates": [
+        "clipboard"
+      ],
+      "idempotency": "none",
+      "timeout_ms": 15000,
+      "retry": {
+        "policy": "none",
+        "max_attempts": 1
+      },
+      "cancellation": "before_dispatch",
+      "verification": "output_assert"
+    },
+    "executor_binding": {
+      "resource_id": "clipboard",
+      "entrypoint": "clipboard:write"
+    }
+  }
+]

@@ -862,11 +862,21 @@ class Harness:
         proposal_id = None
         if kind == "confirmation":
             proposal_id = self.permissions.new_proposal_id()
+        question_text = question['text']
+        if kind == 'confirmation' and question['proposal']['call']['name'] == 'proc.run':
+            args = question['proposal']['call']['arguments']
+            details = [f"Chế độ: {args['mode']}", f"Thư mục làm việc: {args['cwd']}"]
+            if args['mode'] == 'argv':
+                details.extend([f"Chương trình: {args['executable']}", 'Tham số: ' + json.dumps(args['argv'], ensure_ascii=False)])
+            else:
+                details.append('Toàn bộ PowerShell script:\n' + args['script'])
+            details.append(f"Giới hạn thời gian: {args.get('timeout_s', 30)} giây")
+            question_text = task['label'] + ': Bạn có xác nhận chạy lệnh sau không?\n' + '\n'.join(details)
         stored = self.questions.ask(
             task_id=task_id,
             kind=kind,
             purpose=question["purpose"],
-            text=question["text"],
+            text=question_text,
             missing_fields=question["missing_fields"],
             argument_context=question["argument_context"],
             choices=question["choices"],

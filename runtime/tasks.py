@@ -555,7 +555,7 @@ class TaskStore:
 
     def pending_calls(self, task_id: str) -> list[dict[str, Any]]:
         rows = self.db.conn.execute(
-            "SELECT call_id, capability, status FROM outbox WHERE task_id = ? AND status IN ('QUEUED','DISPATCHING','DISPATCHED','UNKNOWN','RECONCILING') ORDER BY intent_id",
+            "SELECT call_id, capability, status FROM outbox WHERE task_id = ? AND status IN ('QUEUED','DISPATCHING','DISPATCHED','STOP_REQUESTED','UNKNOWN','RECONCILING') ORDER BY intent_id",
             (task_id,),
         ).fetchall()
         return [dict(row) for row in rows]

@@ -1,0 +1,32 @@
+{
+  "resource_id": "web.fetch",
+  "path": "resources/web.fetch/",
+  "version": "1.0.0",
+  "kind": "data",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "web.read",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "web.fetch"
+  ],
+  "data_sources": [
+    "web"
+  ],
+  "permission_scope": [
+    "net.read"
+  ],
+  "network": true,
+  "cache": {
+    "enabled": true,
+    "ttl_s": 86400,
+    "max_bytes": 20971520,
+    "dir": "data/cache/web/"
+  },
+  "model_ref": null,
+  "owner": "core"
+}

@@ -1,0 +1,137 @@
+[
+  {
+    "name": "proc.run",
+    "version": "1.0.0",
+    "description": "proc.run: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "argv",
+            "powershell"
+          ]
+        },
+        "cwd": {
+          "type": "string",
+          "minLength": 1
+        },
+        "executable": {
+          "type": "string",
+          "minLength": 1
+        },
+        "argv": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "script": {
+          "type": "string",
+          "minLength": 1
+        },
+        "timeout_s": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120
+        }
+      },
+      "required": [
+        "mode",
+        "cwd"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "argv"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "executable",
+              "argv"
+            ],
+            "not": {
+              "required": [
+                "script"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "script"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "executable"
+                  ]
+                },
+                {
+                  "required": [
+                    "argv"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "exit_code": {
+          "type": "integer"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "stderr": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "simulated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "exit_code",
+        "stdout",
+        "stderr",
+        "truncated",
+        "simulated"
+      ]
+    },
+    "execution": {
+      "effect": "external",
+      "requires_confirmation": true,
+      "permission_scope": [
+        "os.process.execute"
+      ],
+      "resource_templates": [
+        "proc.run"
+      ],
+      "idempotency": "none",
+      "timeout_ms": 125000,
+      "retry": {
+        "policy": "none",
+        "max_attempts": 1
+      },
+      "cancellation": "before_dispatch",
+      "verification": "output_assert"
+    },
+    "executor_binding": {
+      "resource_id": "proc.run",
+      "entrypoint": "process:run"
+    }
+  }
+]

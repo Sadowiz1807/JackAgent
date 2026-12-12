@@ -62,7 +62,7 @@ class CompiledSkill:
 
     def projection(self) -> dict[str, Any]:
         data = self.data
-        return {
+        projection = {
             "skill_id": data["skill_id"],
             "version": data["version"],
             "kind": data["kind"],
@@ -73,6 +73,9 @@ class CompiledSkill:
             "completion_checks": data["completion_checks"],
             "allowed_capabilities": [] if data["kind"] == "advisory" else data["allowed_capabilities"],
         }
+        if data.get("flow_variants"):
+            projection["flow_variants"] = data["flow_variants"]
+        return projection
 
 
 class SkillCompiler:
@@ -103,7 +106,10 @@ class SkillCompiler:
         allowed = meta["allowed_resources"]
         if not isinstance(allowed, list):
             raise error("skill_invalid", f"{skill_id}: allowed_resources must be a list")
+        variants = meta.get("flow_variants", [])
         if meta["kind"] == "advisory":
+            if variants:
+                raise error("skill_invalid", "advisory cannot have flow variants")
             if allowed:
                 raise error("skill_invalid", f"{skill_id}: advisory skill cannot declare resources")
             if meta["completion_checks"]:
@@ -116,10 +122,28 @@ class SkillCompiler:
             allowed_capabilities: list[str] = []
         else:
             steps = _parse_flow(body, skill_id)
-            if not steps:
-                raise error("skill_invalid", f"{skill_id}: executable skill requires a Flow table")
+            if not steps and not variants:
+                raise error("skill_invalid", f"{skill_id}: executable skill requires Flow or variants")
+            if steps and variants:
+                raise error("skill_invalid", "Flow and flow_variants are mutually exclusive")
             allowed_capabilities = self._resolve_resources(skill_id, allowed, meta["resource_scope"])
             self._validate_flow(skill_id, steps, allowed_capabilities, meta["variables"])
+            if variants:
+                seen_ids, seen_values = set(), set()
+                discriminator = None
+                declared = {v['name'] for v in meta['variables']}
+                for variant in variants:
+                    when = variant.get('when', {})
+                    variable, value = when.get('variable'), when.get('equals')
+                    if variable not in declared or not isinstance(value, str):
+                        raise error('skill_invalid', 'variant condition must use a declared variable and string value')
+                    if discriminator is not None and discriminator != variable:
+                        raise error('skill_invalid', 'variants must share one discriminator')
+                    discriminator = variable
+                    if variant.get('variant_id') in seen_ids or value in seen_values:
+                        raise error('skill_invalid', 'ambiguous duplicate flow variant')
+                    seen_ids.add(variant.get('variant_id')); seen_values.add(value)
+                    self._validate_flow(skill_id, variant.get('steps', []), allowed_capabilities, meta['variables'])
             self._validate_completion_checks(skill_id, meta["completion_checks"], allowed_capabilities)
             self._validate_effect_purity(skill_id, allowed_capabilities, meta["resource_scope"])
             self._validate_scope(meta["resource_scope"], skill_id)
@@ -137,12 +161,15 @@ class SkillCompiler:
             "allowed_capabilities": sorted(allowed_capabilities),
             "content_hash": "",
         }
+        if variants:
+            compiled['schema_version'] = 'skill-compiled/1.1'
+            compiled['flow_variants'] = variants
         digest = hashlib.sha256()
         digest.update(serialize_canonical(compiled).encode("utf-8"))
         digest.update(b"\n")
         digest.update(text.encode("utf-8"))
         compiled["content_hash"] = digest.hexdigest()
-        validate_schema(compiled, "skill-compiled-1.0")
+        validate_schema(compiled, 'skill-compiled-1.1' if variants else 'skill-compiled-1.0')
         return CompiledSkill(compiled)
 
     # ------------------------------------------------------------------
@@ -277,6 +304,29 @@ class SkillCompiler:
                     raise error("skill_invalid", f"{skill_id}: research resource {resource.resource_id} must be network (S16)")
 
 
+def validate_variant_call(skill: Mapping[str, Any], call: Mapping[str, Any]) -> None:
+    """Chỉ nhận một biến thể khớp discriminator và hình dạng arguments."""
+    variants = skill.get('flow_variants', [])
+    if not variants:
+        return
+    arguments = call.get('arguments', {})
+    matches = [v for v in variants if arguments.get(v['when']['variable']) == v['when']['equals']]
+    if len(matches) != 1:
+        raise error('argument_invalid', 'call must select exactly one flow variant')
+    candidates = [s for s in matches[0]['steps'] if s['capability'] == call['name']]
+    for step in candidates:
+        if set(step['args']) != set(arguments):
+            continue
+        literals_match = all(
+            isinstance(value, str) and re.fullmatch(r'\{[A-Za-z_][A-Za-z0-9_]*\}', value)
+            or arguments[key] == value
+            for key, value in step['args'].items()
+        )
+        if literals_match:
+            return
+    raise error('argument_invalid', 'call arguments do not match the selected flow variant')
+
+
 class SkillRegistry:
     def __init__(self, compiled: list[CompiledSkill | Mapping[str, Any]]) -> None:
         self.skills: dict[str, CompiledSkill] = {}
@@ -284,7 +334,7 @@ class SkillRegistry:
             if isinstance(item, CompiledSkill):
                 skill = item
             else:
-                validate_schema(item, "skill-compiled-1.0")
+                validate_schema(item, 'skill-compiled-1.1' if item.get('schema_version') == 'skill-compiled/1.1' else 'skill-compiled-1.0')
                 skill = CompiledSkill(dict(item))
             if skill.skill_id in self.skills:
                 raise error("skill_invalid", f"duplicate skill {skill.skill_id}")

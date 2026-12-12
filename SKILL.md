@@ -173,6 +173,12 @@ Cột cố định, đúng thứ tự:
 - `capability` **BẮT BUỘC** ∈ `allowed_capabilities` suy ra từ `allowed_resources`.
 - `on_failure ∈ {abort, ask_user, continue}`.
 
+### 5.3.1. Flow variants (đã được user duyệt)
+
+Skill executable có thể khai `flow_variants` trong front-matter thay cho bảng Flow. Không được có cả hai. Mỗi variant đóng `{variant_id, when:{variable, equals}, steps[]}`; steps giữ cấu trúc step_id/capability/args/depends_on/on_failure. Mọi variant dùng chung một discriminator string đã khai trong variables, giá trị equals và variant_id phải duy nhất. Chỉ chọn một nhánh, không chạy tất cả tuần tự. Argument placeholder phải khai báo; call phải khớp discriminator, capability và hình dạng args của nhánh đã chọn.
+
+Artifact có variants dùng `skill-compiled/1.1`; skill tuyến tính vẫn hỗ trợ 1.0. Snapshot có flow_variants dùng `root-step/2.1`, không chèn field này vào 2.0. Root decision giữ 2.0 vì call arguments đã mang discriminator. Compiler/runtime kiểm nhánh không thay grounding, permission hoặc confirmation. Skill system.proc.run_command là draft sử dụng hai variant argv/powershell; không tự validated.
+
 ### 5.4. `kind = advisory` — quy tắc riêng
 
 - **Không có** bảng `## Flow`; `allowed_resources` rỗng; `completion_checks` rỗng.
@@ -253,6 +259,8 @@ Dùng khi user muốn **đặt một mức tuyệt đối**. Không dùng cho "t
 
 ### 6.1. Manifest `resource.json`
 
+Loader dùng `resource/1.1`: giữ ID dạng nhiều cấp và cho phép riêng `clipboard` một cấp theo danh mục đã chốt. Đây là mở rộng tương thích về giá trị ID/path, không đổi field manifest. `version` trong manifest là version resource, không phải version schema.
+
 Mỗi thư mục resource có **đúng một** file `resource.json` (JSON — không phải Markdown).
 
 | Field | Kiểu | Bắt buộc | Ghi chú |
@@ -321,9 +329,9 @@ Mỗi thư mục resource có **đúng một** file `resource.json` (JSON — kh
 | ID | Luật |
 |---|---|
 | **P1** | Mọi đường dẫn trong `SKILL.md` và `resource.json` là **tương đối gốc dự án**. |
-| **P2** | **Cấm** đường dẫn tuyệt đối (`C:\`, `/`, `\\server`), `~`, `%VAR%`, `$HOME`, `%USERPROFILE%`. |
+| **P2** | Cấm hardcode đường dẫn phụ thuộc máy trong source, manifest và config được commit. Không cấm path tuyệt đối là parameter/data runtime do user cung cấp hoặc tool tìm được; không tự mở rộng biến môi trường trong path mà user không yêu cầu. |
 | **P3** | Skill khai `{id, path}`; `path` **BẮT BUỘC** khớp `resource.json.path`; lệch ⇒ compile fail. |
-| **P4** | Runtime resolve đường dẫn từ **project root** tại thời điểm load; không lưu đường dẫn tuyệt đối vào DB, prompt, hay event. |
+| **P4** | Đường dẫn implementation/artifact trong manifest resolve từ project root. Đường dẫn file/thư mục runtime là parameter hợp lệ, có thể vào DB/prompt/event phục vụ đúng task và grounding; không bắt đổi thành opaque ID. Không truyền dữ liệu nhạy cảm ra mạng ngoài quyền đã cấp. |
 | **P5** | `cache.dir` là đường dẫn tương đối; Harness tạo thư mục trong project (hoặc trong vùng dữ liệu do cấu hình chỉ định), không ghi vào thư mục hệ thống. |
 
 ### 6.4. Chuỗi suy ra (BẮT BUỘC)
@@ -397,6 +405,7 @@ MẶC ĐỊNH: `policy.skill_enforcement = strict`. Advisory chỉ dùng sandbox
 | `system.state.report` | "máy đang thế nào", cần đọc state | `system.state`, `audio.device` | — (read) | read |
 | `system.file.find_open` | tìm và mở file | `files.search`, `files.open` | path mở được | write |
 | `system.clipboard.summarize` | tóm tắt đoạn vừa copy | `clipboard`, `text.transform` | clipboard = bản tóm tắt | write |
+| `system.proc.run_command` | executable/argv hoặc PowerShell script sau confirmation | `proc.run` | process exit + verifier theo mục tiêu | external |
 | `system.proc.run_tests` | chạy test trong project | `proc.run`, `files.index` | `exit_code == 0` | external |
 
 ### 9.2. `ops.*` — dùng app/web
@@ -424,6 +433,18 @@ MẶC ĐỊNH: `policy.skill_enforcement = strict`. Advisory chỉ dùng sandbox
 - `system.state.report` phải tồn tại và validated trước khởi động. `skill_created` draft thông tin được miễn bootstrap và không executable.
 - Mỗi skill đang trong phạm vi runtime bắt buộc phải có ≥5 episode `ACCEPTED` trong corpus distill; skill_created được hoãn, không tính coverage hiện tại ([RoadToDistillation.md](docs/RoadToDistillation.md) §4.3).
 - Mỗi file `skills/<id>/SKILL.md` **BẮT BUỘC** liệt kê `allowed_resources` dạng `{id, path}` với path tương đối dự án (§6.3 P1–P5); bảng dưới chỉ là danh mục tóm tắt.
+
+---
+
+### 9.5. Resource mở rộng — quyết định triển khai mới
+
+- Path file runtime là parameter, có thể truy cập toàn máy theo quyền tài khoản OS; không hardcode path máy trong source/config/manifest.
+- proc.run hỗ trợ executable/argv và PowerShell script sau confirmation toàn proposal; không tự nâng quyền hoặc fallback shell. Skill run_tests không tự trở thành skill cho mọi command: cần skill command riêng được review trước khi kích hoạt phạm vi mới.
+- app.catalog đọc App Paths/Start Menu và đăng ký bổ sung; nhiều ứng viên phải hỏi. Browser mặc định khi user không chỉ định; nếu chỉ định không fallback âm thầm.
+- files.open/browser.open_url: request được gửi không chứng minh nội dung đã mở đúng; verification unknown không cho COMPLETED. File thực thi chuyển sang proc.run cần confirmation.
+- text.transform tóm tắt trích xuất local, không LLM/cloud. Clipboard không được gửi lên teacher endpoint.
+- ask_user vẫn là JSON decision nội bộ; chỉ question.text đi vào UI/TTS, không đọc JSON/token/metadata.
+- Source resource mới không đồng nghĩa skill validated hoặc đã kiểm thử OS thật. Trạng thái chi tiết nằm trong status/skills_status.md.
 
 ---
 
@@ -663,12 +684,12 @@ Agent khác muốn tạo skill **BẮT BUỘC** theo trình tự:
 
 | Contract | Phiên bản | Nguồn chuẩn | Artifact |
 |---|---|---|---|
-| Skill | không có version riêng | `SKILL.md` + `skills/<id>/SKILL.md` | `skill.compiled.json` (`skill-compiled/1.0`) |
-| Resource | `resource.json` schema 1.0 | `resources/<id>/resource.json` | `resources.index.json` |
+| Skill | version semver từng skill | `SKILL.md` + `skills/<id>/SKILL.md` | `skill-compiled/1.0` tuyến tính; `skill-compiled/1.1` có flow_variants |
+| Resource | `resource.json` schema 1.1 (cho phép riêng ID một cấp `clipboard`; 1.0 giữ lịch sử) | `resources/<id>/resource.json` | `resources.index.json` |
 | Model | `model_version` | weights + tokenizer/template + contract version | run manifest |
 | Registry | `registry_version` | hash(capability + skill compiled + resource) | registry snapshot |
 | Capability | `capability/1.0` | HARNESS §10 | registry |
-| Root input | `root-step/2.0` | HARNESS §8 | — |
+| Root input | `root-step/2.0`, `root-step/2.1` khi có flow_variants | HARNESS §8 | — |
 | Root output | `root-decision/2.0` | HARNESS §9 | — |
 | Router | `router/2.0` | HARNESS §6 | — |
 | Question | `question/2.0` | HARNESS §7 | — |

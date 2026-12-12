@@ -52,7 +52,7 @@ class Recovery:
             if task["status"] == "CANCELLING":
                 if status in {"succeeded", "failed", "stopped"}:
                     self._record_reconciled(intent, classification)
-                    self.store.set_task_status(intent["task_id"], "CANCELLED")
+                    self._complete_cancellation(intent["task_id"])
                     self.scheduler.clear_resource_blocks(intent["call_id"])
                     summary["reconciled"].append(intent["call_id"])
                 else:
@@ -117,7 +117,7 @@ class Recovery:
             status = result.get("status")
             if status in {"succeeded", "failed", "still_running", "stopped", "unknown", "stopped_unconfirmed"}:
                 payload = {
-                    "status": "stopped" if status == "stopped_unconfirmed" else status,
+                    "status": "unknown" if status == "stopped_unconfirmed" else status,
                     "data": result.get("data", {}),
                     "verification": result.get("verification"),
                     "capability": capability,
@@ -204,7 +204,7 @@ class Recovery:
         cancelled = self.scheduler.cancel_pending(task_id)
         dispatched = [
             intent
-            for intent in self.store.outbox_rows(["DISPATCHING", "DISPATCHED", "STOP_REQUESTED"])
+            for intent in self.store.outbox_rows(["DISPATCHING", "DISPATCHED", "STOP_REQUESTED", "UNKNOWN", "RECONCILING"])
             if intent["task_id"] == task_id
         ]
         if dispatched:
@@ -225,7 +225,8 @@ class Recovery:
                         },
                     )
             return {"cancelled": cancelled, "stop_requested": [item["call_id"] for item in dispatched]}
-        self.store.set_task_status(task_id, "CANCELLED")
+        self.store.set_task_status(task_id, "CANCELLING")
+        self._complete_cancellation(task_id)
         return {"cancelled": cancelled, "stop_requested": []}
 
     def acknowledge_stop(self, call_id: str) -> dict[str, Any]:
@@ -251,9 +252,30 @@ class Recovery:
         )
         task = self.store.require_task(intent["task_id"])
         if task["status"] == "CANCELLING":
-            self.store.set_task_status(task["task_id"], "CANCELLED")
+            self._complete_cancellation(task["task_id"])
         self.scheduler.clear_resource_blocks(call_id)
         return {"status": "stopped", "call_id": call_id}
+
+    def _complete_cancellation(self, task_id: str) -> bool:
+        """Only finalize after every call and step is terminal, atomically."""
+        def guard(conn):
+            terminal = "('SUCCEEDED','FAILED','SKIPPED','CANCELLED','STOPPED')"
+            for table in ("outbox", "steps"):
+                pending = conn.execute(
+                    f"SELECT 1 FROM {table} WHERE task_id = ? AND status NOT IN {terminal} LIMIT 1",
+                    (task_id,),
+                ).fetchone()
+                if pending:
+                    raise HarnessError("stale_context", "cancellation still has unresolved work")
+            if self.store.require_task(task_id)["status"] != "CANCELLING":
+                raise HarnessError("stale_context", "task is no longer cancelling")
+        try:
+            self.store.commit(task_id, "task_status_changed", {"status": "CANCELLED"}, before_apply=guard)
+            return True
+        except HarnessError as exc:
+            if exc.code != "stale_context":
+                raise
+            return False
 
     # ------------------------------------------------------------------
     def expire_pending_confirmations(self) -> list[str]:

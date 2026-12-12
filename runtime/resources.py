@@ -66,7 +66,7 @@ class ResourceRegistry:
             with manifest_path.open("r", encoding="utf-8") as handle:
                 manifest = json.load(handle)
             try:
-                validate_schema(manifest, "resource-1.0")
+                validate_schema(manifest, "resource-1.1")
             except ValueError as exc:
                 raise error("skill_invalid", f"{directory.name}: {exc}") from exc
             if manifest["resource_id"] != directory.name:

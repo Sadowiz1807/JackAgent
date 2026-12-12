@@ -1,0 +1,27 @@
+{
+  "resource_id": "files.open",
+  "path": "resources/files.open/",
+  "version": "1.0.0",
+  "kind": "action",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "files.open",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "files.open"
+  ],
+  "data_sources": [
+    "os"
+  ],
+  "permission_scope": [
+    "os.files.open"
+  ],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "core"
+}

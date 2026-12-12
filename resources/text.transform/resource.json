@@ -1,0 +1,27 @@
+{
+  "resource_id": "text.transform",
+  "path": "resources/text.transform/",
+  "version": "1.0.0",
+  "kind": "data",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "text.summarize",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "text.transform"
+  ],
+  "data_sources": [
+    "os"
+  ],
+  "permission_scope": [
+    "local.text.read"
+  ],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "core"
+}

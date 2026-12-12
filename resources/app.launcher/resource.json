@@ -1,0 +1,27 @@
+{
+  "resource_id": "app.launcher",
+  "path": "resources/app.launcher/",
+  "version": "1.0.0",
+  "kind": "action",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "app.launch",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "app.launcher"
+  ],
+  "data_sources": [
+    "os"
+  ],
+  "permission_scope": [
+    "os.apps.launch"
+  ],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "core"
+}

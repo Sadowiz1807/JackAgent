@@ -1,0 +1,70 @@
+[
+  {
+    "name": "files.open",
+    "version": "1.0.0",
+    "description": "files.open: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "input_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "application": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request_sent": {
+          "type": "boolean"
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pid": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "request_sent",
+        "target",
+        "pid"
+      ]
+    },
+    "execution": {
+      "effect": "write",
+      "requires_confirmation": false,
+      "permission_scope": [
+        "os.files.open"
+      ],
+      "resource_templates": [
+        "files.open"
+      ],
+      "idempotency": "none",
+      "timeout_ms": 15000,
+      "retry": {
+        "policy": "none",
+        "max_attempts": 1
+      },
+      "cancellation": "before_dispatch",
+      "verification": "output_assert"
+    },
+    "executor_binding": {
+      "resource_id": "files.open",
+      "entrypoint": "open_file:run"
+    }
+  }
+]

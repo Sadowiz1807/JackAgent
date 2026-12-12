@@ -38,7 +38,7 @@
 | **AG-6** | Không đưa chain-of-thought / chuỗi suy nghĩ vào output của model hay target train. |
 | **AG-7** | Không đặt `status: validated` cho skill. Agent chỉ được tạo `draft`; user/CI nâng cấp. |
 | **AG-8** | Không tạo `resource` mới khi làm skill; thiếu capability ⇒ báo `missing_capabilities`. |
-| **AG-9** | Không dùng đường dẫn tuyệt đối của máy (`C:\`, `/`, `~`, `%VAR%`) trong skill, resource, config hay ví dụ. |
+| **AG-9** | Không hardcode đường dẫn tuyệt đối phụ thuộc máy trong source code dự án, skill/resource manifests, config được commit hoặc ví dụ triển khai. Quy tắc này không cấm đường dẫn file/thư mục do user cung cấp hoặc tool phát hiện tại runtime: đó là parameter/data hợp lệ, được truyền vào arguments, grounding, snapshot/event khi cần cho task. Không bắt buộc đổi đường dẫn runtime thành opaque ID. Kiểm quyền OS và nguồn parameter vẫn bắt buộc; không đưa đường dẫn/nội dung nhạy cảm ra mạng nếu chưa có quyền. |
 | **AG-10** | Không dùng `BLOCKED` cho lỗi model/contract. Lỗi model ⇒ `FAILED`. |
 | **AG-11** | Không đổi tên field của contract chỉ trong prompt; phải sửa schema + bump version. |
 | **AG-12** | Không dùng held-out test để chọn prompt/LR/checkpoint. |
@@ -68,6 +68,7 @@
 | **AG-29** | `distill/` là thư mục hỗ trợ distillation, không bắt buộc standalone; được gọi/import `model/root/train.py`, public API `evaluation/` và `contracts/`. Model sở hữu vòng train, checkpoint và export; distill hỗ trợ dữ liệu và điều phối, không có vòng train thứ hai. Dataset ở `data/datasets/`; model ghi checkpoint/export/manifest trong `model/` theo AG-30. |
 | **AG-30** | Checkpoint lưu ở `model/checkpoints/<run_id>/`; export ở `model/exports/<run_id>/`; **không** commit hai loại này. |
 | **AG-31** | Trả lời và viết tài liệu bằng **tiếng Việt**; identifier trong code/schema bằng tiếng Anh. |
+| **AG-33** | Module/vấn đề còn dang dở phải được ghi và cập nhật tại `status/<vấn_đề>_status.md`, ví dụ `status/skills_status.md`. Ghi rõ đã làm, chưa làm, blocker/câu hỏi cần user xác nhận, kết quả test và bước tiếp theo; không đánh dấu hoàn tất nếu chưa có bằng chứng. Đây là ghi nhận trạng thái được user yêu cầu, không phải file review tự phát theo AG-3. File status không thay thế source of truth. |
 
 ---
 
@@ -92,6 +93,7 @@
 - [ ] Không còn tham chiếu cũ (tên field, đường dẫn, version).
 - [ ] Không tạo file ngoài phạm vi user yêu cầu.
 - [ ] Đã nêu rõ điểm nào cần user xác nhận.
+- [ ] Module còn dang dở đã được cập nhật trong `status/<vấn_đề>_status.md` theo AG-33.
 - [ ] Trả lời bằng tiếng Việt, có trích dẫn file/dòng khi khẳng định.
 
 ---

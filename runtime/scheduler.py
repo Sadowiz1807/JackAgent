@@ -70,7 +70,7 @@ class Scheduler:
         self.config = config
         self.project_root = project_root
         self.locks = LockManager()
-        self.lease_ttl_s = int(config.get("lease_ttl_s", 30))
+        self.lease_ttl_s = int(config.get("scheduler", {}).get("lease_ttl_s", 30))
         self.owner = f"{uuid.uuid4().hex[:8]}"
         self._pool = ThreadPoolExecutor(max_workers=int(config.get("executor_workers", 4)))
         self._pre_dispatch_hook: Callable[[Mapping[str, Any]], None] | None = None
@@ -128,6 +128,7 @@ class Scheduler:
             self._reject(intent, "cancelled", "task is not dispatchable")
             return None
         with self.locks.acquire(intent["resource_keys"]):
+            task = self.store.require_task(intent["task_id"])
             reason = self._revalidate(intent, task)
             if reason is not None:
                 code, status = reason
@@ -139,8 +140,7 @@ class Scheduler:
                 self._pre_dispatch_hook(intent)
             result = self._invoke(intent)
             if result.get("status") == "unknown":
-                if result.get("error") == "tool_timeout":
-                    self._block_resources(intent, "tool_timeout")
+                self._block_resources(intent, str(result.get("error", "unknown_side_effect")))
                 self._commit_unknown(intent, result.get("error", "transport"))
                 return result
             self._commit_dispatched(intent)

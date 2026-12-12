@@ -382,6 +382,8 @@ Mỗi segment được route riêng theo thứ tự với cùng turn_id; router/
 
 ### 8.6. `skills[]`
 
+Mở rộng tương thích được duyệt: snapshot chứa optional `skills[].flow_variants` dùng `root-step/2.1`; còn snapshot tuyến tính giữ 2.0. Variant có `{variant_id, when:{variable,equals}, steps[]}` theo SKILL §5.3.1. Chọn đúng một variant qua call.arguments; validator và authorization kiểm nhánh trước commit/dispatch. Không tự thực thi mọi Flow; output vẫn root-decision/2.0.
+
 Projection từ `skills/<skill_id>/SKILL.md` (định nghĩa đầy đủ ở §12.2):
 `{skill_id, version, kind, status, trigger, variables[], steps[], completion_checks[], allowed_capabilities[]}`
 
@@ -617,6 +619,8 @@ token = HMAC-SHA256(secret, serialize_canonical(binding))
 
 ### 11.3. Luồng confirmation (BẮT BUỘC)
 
+Với proc.run, Harness render text confirmation từ proposal đã validate: mode, toàn executable/argv hoặc toàn PowerShell script, cwd và timeout. Không tin lời mô tả ngắn do model sinh để thay nội dung lệnh. UI/TTS nhận text này; token/metadata không được phát cho user. Không cắt script rồi xin xác nhận như thể user đã thấy đầy đủ.
+
 1. **Đã được Sadowiz duyệt:** proposal đầy đủ nằm trong `ask_user.question.proposal`. Proposal là object đóng `{skill_id, call}`; `call` chứa `{name, version, arguments, argument_sources}` theo capability và source union §9.3. Một confirmation chỉ duyệt một call. `skill_id` bắt buộc với effect khác read. Không cho model sinh arguments_hash/token, proposal ID, registry binding, revision hay expiry. Question giữ text/purpose/argument_context/missing_fields/choices/allow_free_text; confirmation có argument_context=null và missing_fields=[]; `root-decision/2.0` dùng proposal thay confirms; output 1.x không được chấp nhận như 2.0.
 2. Harness validate/ground, kiểm permission/skill và lưu pending proposal bất biến: capability/version, arguments, sources, skill_id, registry binding. Harness tự tính hash; không khôi phục arguments từ hash.
 3. Token gắn binding §11.2; model/user không nhận token. authorization_revision là revision sau transaction lưu pending proposal/question, trước reply. Pending proposal giữ nguyên dữ liệu đã validate; registry thay đổi làm binding không hợp lệ.
@@ -845,7 +849,7 @@ def outbox_worker():
 
 **BẮT BUỘC**: không retry mù `destructive`/`external`. Chỉ retry khi `retry.policy = safe_retry` **hoặc** đã `reconcile` xác nhận chưa xảy ra.
 
-Khi reconcile trả `succeeded/failed`, Harness ghi `call_reconciled` + `call_result` + observation có result/verification và source events; `still_running` giữ task ở `WAITING_TOOL` thay vì ép `UNKNOWN`. Stop chỉ được coi là đã dừng khi executor acknowledge (`STOPPED`); yêu cầu dừng chưa xác nhận giữ `CANCELLING`/`STOP_REQUESTED`.
+Khi reconcile trả `succeeded/failed`, Harness ghi `call_reconciled` + `call_result` + observation có result/verification và source events; `still_running` giữ task ở `WAITING_TOOL` thay vì ép `UNKNOWN`. Stop chỉ được coi là đã dừng khi executor acknowledge (`STOPPED`); stopped_unconfirmed giữ unknown. Task chỉ CANCELLED sau khi tất cả call/step terminal, kiểm trong transaction; UNKNOWN/RECONCILING không bị bỏ qua khi cancel. Mọi unknown side effect, gồm timeout và executor exception, block resource đến khi reconcile đủ bằng chứng.
 
 Pending confirmation sau restart: HMAC secret nằm trong process nên token cũ không thể dùng lại. Harness hủy question/proposal pending (event `question_cancelled`, proposal `expired`) và đưa task về `READY`; không tự dispatch proposal cũ và không giả định user đã đồng ý.
 
@@ -880,7 +884,7 @@ Nếu bất kỳ AC nào sai ⇒ **không** auto-complete; model vẫn phải `f
 | **Control lane** | `cancel`, `permission`, `recovery` xử lý **trước** work lane; không xếp sau tool |
 | **Lock order** | Sắp xếp `resource_key` theo code point; luôn lấy theo thứ tự này |
 | **Unknown scope** | Khoá bảo thủ (khoá toàn bộ namespace) |
-| **Lease** | `ttl = 30s`; implementation hiện enforce **single-owner** cho mỗi outbox row bằng claim atomic + `owner_epoch`; chưa hỗ trợ nhiều worker/process. Muốn multi-worker phải bổ sung renewal/fencing trước khi bật |
+| **Lease** | ttl mặc định 30s đọc từ scheduler config; claim atomic có lease_owner cho từng outbox row. Chưa có owner_epoch/fencing hoặc resource lock xuyên process; không tuyên bố multi-process safety. Muốn multi-worker/process phải bổ sung ownership/renewal/fencing trước khi bật |
 | **Idempotency key** | `{task_id}/{step_id}/{capability}/{attempt}`; giữ nguyên qua retry transport; đổi arguments ⇒ key mới |
 
 ---

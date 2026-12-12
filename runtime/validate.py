@@ -48,7 +48,7 @@ def validate_input(
     *,
     event_exists: Callable[[str], bool] | None = None,
 ) -> None:
-    validate_schema(snapshot, "root-step-2.0")
+    validate_schema(snapshot, 'root-step-2.1' if snapshot.get('schema_version') == 'root-step/2.1' else 'root-step-2.0')
     task = snapshot["task"]
     if task["task_id"] != snapshot["task_id"]:
         raise error("schema_invalid", "task.task_id does not echo task_id")
@@ -114,6 +114,9 @@ def _validate_call(
         raise error("skill_required", f"call {call['name']} has effect {effect} but no skill_id")
     if skill_id is not None:
         skill = _skill(snapshot, skill_id)
+        if skill.get('flow_variants'):
+            from runtime.skills import validate_variant_call
+            validate_variant_call(skill, call)
         if call["name"] not in skill["allowed_capabilities"]:
             if snapshot["policy"]["skill_enforcement"] == "strict":
                 raise error(

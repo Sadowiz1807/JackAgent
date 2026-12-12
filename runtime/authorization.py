@@ -44,6 +44,9 @@ def authorize_call(
             raise error("schema_invalid", f"skill {skill_id} is not registered") from exc
         if skill.status != "validated":
             raise error("permission_denied", f"skill {skill_id} is {skill.status}, not validated")
+        if skill.data.get('flow_variants'):
+            from runtime.skills import validate_variant_call
+            validate_variant_call(skill.data, call)
         if skill.kind == "advisory":
             raise error("permission_denied", f"advisory skill {skill_id} cannot dispatch tools")
         if call["name"] not in skill.data["allowed_capabilities"]:
@@ -62,6 +65,8 @@ def authorize_call(
             raise error("permission_denied", "external search is disabled by policy")
 
     scopes = set(execution.get("permission_scope", []))
+    if granted_scopes is None and mode == "real" and scopes:
+        raise error("permission_denied", "real mode requires explicit permission scope grants")
     if granted_scopes is not None:
         missing = scopes.difference(granted_scopes)
         if missing:

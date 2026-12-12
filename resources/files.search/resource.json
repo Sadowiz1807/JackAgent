@@ -1,0 +1,27 @@
+{
+  "resource_id": "files.search",
+  "path": "resources/files.search/",
+  "version": "1.0.0",
+  "kind": "data",
+  "status": "active",
+  "provides": [
+    {
+      "capability": "files.search",
+      "version": "1.0.0"
+    }
+  ],
+  "requires": [],
+  "lock_keys": [
+    "files.search"
+  ],
+  "data_sources": [
+    "os"
+  ],
+  "permission_scope": [
+    "os.files.read"
+  ],
+  "network": false,
+  "cache": null,
+  "model_ref": null,
+  "owner": "core"
+}
