@@ -154,6 +154,8 @@ Thiếu executor/oracle ⇒ unsupported/quarantine, không gọi tool thật đ�
 
 Khi số tool tăng, generator phải dùng đúng capability retrieval của runtime: BM25 local (hoặc embedding được inject), `capabilities_top_k`, và union capability bắt buộc của skill. Tool card/description/trigger examples là một phần của task pack; không nhồi toàn bộ registry vào prompt. Held-out tool/alias phải được tách khỏi train và đánh giá riêng; capability xuất hiện trong snapshot mới được coi là có thể gọi.
 
+Hướng A dùng `distill/harness_runner.py`: copy project vào `data/sandbox/<run>`, chạy Harness với fake executor, không dùng OS executor, không xóa dữ liệu. Output candidate vẫn PENDING; user review mới được train. Nếu snapshot dài hơn profile 2048, không truncate: giảm top-k/observation hoặc dùng profile đã probe; seq 3072 trên RTX 4060 8 GB đã vượt VRAM và không được coi là profile an toàn.
+
 ## 6. Sandbox hai nhánh
 
 ### 6.1. Những invariant đã chốt

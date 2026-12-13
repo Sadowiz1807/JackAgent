@@ -7,7 +7,8 @@ from .config import RunConfig
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('stage', choices=['check-config', 'mock-pilot', 'teacher-pilot', 'advance-teacher',
-                                          'collect-teacher', 'import-review', 'export-dataset', 'eval'])
+                                          'collect-teacher', 'import-review', 'export-dataset', 'eval',
+                                          'sandbox-pilot'])
     parser.add_argument('--config')
     parser.add_argument('--output')
     parser.add_argument('--store')
@@ -30,6 +31,7 @@ def main():
     parser.add_argument('--request-id', default='req_001')
     parser.add_argument('--read-request-id', default='req_002')
     parser.add_argument('--task-id', default='task_1')
+    parser.add_argument('--source-project', default='tests/fixtures/project')
     args = parser.parse_args()
     if args.stage == 'mock-pilot':
         if not args.output:
@@ -105,6 +107,14 @@ def main():
             required_split=args.split,
         )
         print(json.dumps({'records': manifest['record_count'], 'output': args.output, 'manifest': args.manifest}))
+        return
+    if args.stage == 'sandbox-pilot':
+        if not args.output:
+            parser.error('--output required; use a new directory')
+        from .harness_runner import run_sandbox_pilot
+        print(json.dumps(run_sandbox_pilot(args.output, source_project=args.source_project,
+                                           scenario_id=args.scenario_id, store_path=args.store,
+                                           split=args.split), ensure_ascii=False))
         return
     if args.stage == 'eval':
         if not args.dataset or not args.manifest or not args.config or not args.adapter or not args.system_policy_file:

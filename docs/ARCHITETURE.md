@@ -764,6 +764,7 @@ smodel/                          ← project root (working directory)
 │  ├─ README.md                  ← cách chạy, biến môi trường, đường dẫn project
 │  ├─ distill.py                 ← CLI: generate → filter → split → train → eval → export
 │  ├─ scenarios.py               ← sinh/đọc scenario
+│  ├─ harness_runner.py          ← Harness sandbox copy + fake executor → trajectory
 │  ├─ generate.py                ← teacher trong sandbox
 │  ├─ oracle.py                  ← G1–G5
 │  ├─ filter.py                  ← rejection sampling
