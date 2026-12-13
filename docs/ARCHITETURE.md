@@ -216,7 +216,7 @@ Mỗi inference phải thỏa:
 
 Cắt theo cấu trúc: bỏ retrieval kém liên quan, rút log tool, giữ ID để đọc lại. Không cắt ngang JSON, schema, giá trị parameter hoặc tiêu chí hoàn tất. Nếu vẫn quá lớn, trả context_overflow có kiểm soát; chia nhỏ việc đọc, tăng retrieval precision hoặc dùng model khác. Không âm thầm mất nguồn chứng minh.
 
-Skill/capability retrieval có thể dùng lexical + semantic search; danh sách top-k là tối ưu input, không phải bằng chứng hệ thống không có tool khác. Cung cấp capability search/describe để root mở rộng tìm kiếm khi cần; ID mới chỉ được gọi sau khi schema đã xuất hiện trong snapshot tiếp theo.
+Skill/capability retrieval dùng lexical (BM25) + semantic search; `capabilities_top_k` giới hạn ứng viên trong prompt, còn registry đầy đủ vẫn là nguồn xác thực. Capability bắt buộc của skill đã chọn luôn được giữ; context không đủ thì cắt nguồn khác hoặc `context_overflow`, không âm thầm bỏ tool. Danh sách top-k không phải bằng chứng hệ thống không có tool khác. Cung cấp capability search/describe (read-only, cùng index) để root mở rộng tìm kiếm khi cần; ID mới chỉ được gọi sau khi schema đã xuất hiện trong snapshot tiếp theo. Recall@k phải được đo trên case cố định trước khi tăng catalog.
 
 Facts ổn định tách khỏi snapshot trạng thái có revision. Thông tin ngoài web/tool là dữ liệu được dẫn nguồn, không phải chỉ dẫn được phép thay policy. Summary không biến suy đoán thành fact và không tự cấp quyền.
 
@@ -550,6 +550,8 @@ Capability record chứa name/version, mô tả, input/output schema, executor b
 
 Thêm capability: triển khai adapter → khai báo schema → contract test và sandbox test → đăng ký version → tạo embedding/index nếu có → đánh giá root với khả năng mới. Chỉ có mô tả mà chưa có executor thì capability chưa executable.
 
+Capability index mặc định dùng BM25 local trên name/description/input/output schema; caller có thể inject embedding scorer nhưng Harness không tự gọi dịch vụ embedding. `capabilities_top_k` (mặc định 12) giới hạn public view; capability bắt buộc của skill đã chọn luôn được union vào. Authorization, schema và executor vẫn đọc registry đầy đủ, không đọc top-k. Khi catalog tăng, phải đo recall@k trên scenario và cập nhật description/skill trigger; không thêm toàn bộ tool vào prompt. `tools/capability_recall.py` là công cụ đo recall trên case JSONL.
+
 Skill record có `skill_id/version`, trigger, variables, steps/dependencies, conditions, completion checks, provenance và trạng thái `validated/draft`. **Định dạng nguồn và quy tắc đầy đủ ở [SKILL.md](../SKILL.md)** — skill là dữ liệu Markdown, không phải code. Skill chia bốn namespace: `system.` (tài nguyên thiết bị), `ops.` (app/web), `research.` (tìm thông tin, read-only), và `skill_created` (meta). Thêm quy trình kết hợp tool cũ không bắt buộc thêm nhãn hoặc fine-tune. Skill tự học chỉ active khi cấu trúc, binding tool và cách kiểm chứng pass; phần không đủ bằng chứng giữ draft.
 
 Tìm kiếm là capability read-only. Nguồn có thể là config local, tài liệu project, knowledge store hoặc web khi được bật. Tool search trả snippets, source URL/path và fetched_at; đọc nguồn phù hợp trước khi dùng. Không đưa toàn bộ history, audio hay dữ liệu nhạy cảm vào query chỉ để tìm hướng dẫn chung.
@@ -692,6 +694,7 @@ smodel/                          ← project root (working directory)
 │  ├─ router.py                  ← explicit binding, routing buffer
 │  ├─ questions.py               ← business/confirmation/routing question
 │  ├─ snapshot.py                ← context builder, token budget, snapshot_id
+│  ├─ retrieval.py               ← BM25/embedding capability top-k
 │  ├─ validate.py                ← V1–V21, criteria, evidence
 │  ├─ resolve.py                 ← grounding: quote→offset, pointer, đơn vị
 │  ├─ permissions.py             ← effect→policy, HMAC confirmation token
@@ -778,6 +781,7 @@ smodel/                          ← project root (working directory)
 │
 ├─ tools/                        ← CLI tiện ích
 │  ├─ compile_skills.py          ← SKILL.md → skill.compiled.json
+│  ├─ capability_recall.py       ← BM25/embedding recall@k case runner
 │  ├─ build_index.py             ← resource.json → resources.index.json
 │  ├─ probe_hardware.py          ← D10: VRAM/RAM → profile
 │  └─ review_data.py             ← D13: công cụ review của user

@@ -2,7 +2,7 @@
   {
     "name": "app.list",
     "version": "1.0.0",
-    "description": "app.list: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "description": "Liệt kê ứng dụng đang có.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,

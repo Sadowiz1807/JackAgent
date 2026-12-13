@@ -62,6 +62,7 @@ class Harness:
         project_root: str = ".",
         enforce_bootstrap: bool = True,
         token_counter: Callable[[str], int] | None = None,
+        capability_embedding: Callable[[str], list[float]] | None = None,
     ) -> None:
         self.store = store
         self.registry = registry
@@ -82,7 +83,8 @@ class Harness:
         self.memory = MemoryService(store)
         self.responses = ResponseService(store, clock)
         self.snapshot_builder = SnapshotBuilder(
-            store, registry, clock, self.config, memory=self.memory, token_counter=token_counter
+            store, registry, clock, self.config, memory=self.memory, token_counter=token_counter,
+            capability_embedding=capability_embedding,
         )
         self.verifiers = VerifierRegistry()
         self.scheduler = Scheduler(store, registry, clock, self.config, project_root=project_root)

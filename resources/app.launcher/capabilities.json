@@ -2,7 +2,7 @@
   {
     "name": "app.launch",
     "version": "1.0.0",
-    "description": "app.launch: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "description": "Mở ứng dụng đã cài đặt.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,

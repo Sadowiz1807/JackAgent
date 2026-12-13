@@ -2,7 +2,7 @@
   {
     "name": "web.read",
     "version": "1.0.0",
-    "description": "web.read: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "description": "Đọc nội dung một URL; chỉ đọc.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,

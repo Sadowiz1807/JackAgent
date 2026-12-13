@@ -2,7 +2,7 @@
   {
     "name": "proc.run",
     "version": "1.0.0",
-    "description": "proc.run: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "description": "Chạy lệnh hoặc chương trình sau khi được xác nhận; không tự nâng quyền.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,

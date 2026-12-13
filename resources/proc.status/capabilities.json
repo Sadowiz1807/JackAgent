@@ -2,7 +2,7 @@
   {
     "name": "proc.status",
     "version": "1.0.0",
-    "description": "proc.status: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "description": "Kiểm tra trạng thái tiến trình đã chạy.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,

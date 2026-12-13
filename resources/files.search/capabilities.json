@@ -2,7 +2,7 @@
   {
     "name": "files.search",
     "version": "1.0.0",
-    "description": "files.search: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "description": "Tìm file/tệp theo tên hoặc nội dung trong thư mục; chỉ đọc, không sửa.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,

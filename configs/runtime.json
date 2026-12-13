@@ -30,5 +30,6 @@
   "resources": {
     "mode": "real"
   },
-  "skills_top_k": 8
+  "skills_top_k": 8,
+  "capabilities_top_k": 12
 }

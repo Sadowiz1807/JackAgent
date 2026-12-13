@@ -2,7 +2,7 @@
   {
     "name": "files.index",
     "version": "1.0.0",
-    "description": "files.index: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "description": "Lập chỉ mục file/tệp trong thư mục; chỉ đọc.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,

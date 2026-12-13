@@ -2,7 +2,7 @@
   {
     "name": "clipboard.read",
     "version": "1.0.0",
-    "description": "clipboard.read: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "description": "Đọc nội dung clipboard.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,
@@ -47,7 +47,7 @@
   {
     "name": "clipboard.write",
     "version": "1.0.0",
-    "description": "clipboard.write: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "description": "Ghi nội dung vào clipboard sau khi được xác nhận.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,

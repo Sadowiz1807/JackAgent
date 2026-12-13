@@ -2,7 +2,7 @@
   {
     "name": "text.summarize",
     "version": "1.0.0",
-    "description": "text.summarize: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "description": "Tóm tắt văn bản đã có.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,

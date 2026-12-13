@@ -18,6 +18,7 @@ from typing import Any, Callable, Mapping
 
 from contracts.schema import validate_schema
 from runtime.errors import error
+from runtime.retrieval import rank_capabilities
 
 __all__ = ["ResourceRegistry", "Resource", "ResourceContext"]
 
@@ -169,6 +170,25 @@ class ResourceRegistry:
                 }
             )
         return view
+
+    def project_capabilities(self, query: str = "", *, top_k: int = 12,
+                             required: list[str] | tuple[str, ...] = (),
+                             embedding: Callable[[str], list[float]] | None = None,
+                             texts: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
+        """Return only the prompt candidates, never the authorization registry."""
+        names = rank_capabilities(self.capabilities, query, top_k=top_k,
+                                  required=required, embedding=embedding, texts=texts)
+        return self.public_view(names)
+
+    def search_capabilities(self, query: str = "", *, top_k: int = 12,
+                            embedding: Callable[[str], list[float]] | None = None,
+                            texts: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
+        """Read-only capability discovery; same index as prompt projection."""
+        return self.project_capabilities(query, top_k=top_k, embedding=embedding, texts=texts)
+
+    def describe_capability(self, name: str, version: str | None = None) -> dict[str, Any]:
+        capability = self.capability(name, version)
+        return self.public_view([capability['name']])[0]
 
     def capabilities_for_resource(self, resource_id: str) -> list[str]:
         return list(self.get(resource_id).capabilities)

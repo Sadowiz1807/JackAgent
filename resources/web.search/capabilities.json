@@ -2,7 +2,7 @@
   {
     "name": "web.search",
     "version": "1.0.0",
-    "description": "web.search: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "description": "Tìm thông tin trên web; chỉ đọc.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,

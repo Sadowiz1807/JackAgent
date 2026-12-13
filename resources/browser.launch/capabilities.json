@@ -2,7 +2,7 @@
   {
     "name": "browser.open_url",
     "version": "1.0.0",
-    "description": "browser.open_url: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "description": "Mở URL trong trình duyệt.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,

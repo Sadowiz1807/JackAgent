@@ -152,6 +152,8 @@ Mỗi task pack cần capability schemas, fake executors, deterministic state mo
 
 Thiếu executor/oracle ⇒ unsupported/quarantine, không gọi tool thật để lấp chỗ trống. Các pack ban đầu cụ thể sẽ theo yêu cầu user; không coi 50 câu CSV là danh mục bắt buộc. skill_created không thuộc runtime pilot.
 
+Khi số tool tăng, generator phải dùng đúng capability retrieval của runtime: BM25 local (hoặc embedding được inject), `capabilities_top_k`, và union capability bắt buộc của skill. Tool card/description/trigger examples là một phần của task pack; không nhồi toàn bộ registry vào prompt. Held-out tool/alias phải được tách khỏi train và đánh giá riêng; capability xuất hiện trong snapshot mới được coi là có thể gọi.
+
 ## 6. Sandbox hai nhánh
 
 ### 6.1. Những invariant đã chốt

@@ -2,7 +2,7 @@
   {
     "name": "files.open",
     "version": "1.0.0",
-    "description": "files.open: thao tác giới hạn bởi schema; kết quả unknown verification không chứng minh mục tiêu đã hoàn tất.",
+    "description": "Mở và đọc nội dung file/tệp; chỉ đọc.",
     "input_schema": {
       "type": "object",
       "additionalProperties": false,

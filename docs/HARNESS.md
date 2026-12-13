@@ -350,6 +350,8 @@ Mỗi segment được route riêng theo thứ tự với cùng turn_id; router/
 
 `schema_version → request_id → task_id → task_revision → snapshot_id → policy → task → skills → capabilities → observations → retrieved_memory → recent_steps → latest_message → budget → trigger`
 
+`skills_top_k` và `capabilities_top_k` là cấu hình context, không phải field contract. Thay đổi top-k/retriever phải được version hóa cùng build/registry để replay không lệch prompt.
+
 ### 8.3. `trigger.payload` theo loại
 
 | `type` | payload |
@@ -394,6 +396,10 @@ Projection từ `skills/<skill_id>/SKILL.md` (định nghĩa đầy đủ ở §
 
 Chỉ `{name, version, description, input_schema, output_schema, execution{effect, requires_confirmation, idempotency, timeout_ms, verification}}`.
 **BẮT BUỘC**: `executor_binding` và `permission_scope` **không** được vào prompt.
+
+`capabilities[]` là **top-k ứng viên**, không phải toàn bộ registry. Context Builder truy vấn capability bằng BM25 (mặc định, local/deterministic) hoặc embedder do caller inject, trên `task.label + task.goal + latest_message.text_normalized`; `capabilities_top_k` mặc định 12. Capability thuộc `allowed_capabilities` của skill đã chọn **luôn được đưa vào** dù ngoài top-k. Registry đầy đủ vẫn là nguồn xác thực/permission; top-k chỉ giới hạn prompt, không chứng minh tool khác không tồn tại. Khi context thiếu, không được âm thầm bỏ capability bắt buộc của skill; phải cắt nguồn khác hoặc trả `context_overflow`.
+
+Capability search/describe là read-only và dùng cùng index; kết quả search không tự cấp quyền gọi. Recall@k phải được đo trên bộ case cố định; description/trigger examples là metadata cần cập nhật khi thêm tool. Embedder nếu dùng phải pin model/version và không được gọi mạng trong Harness.
 
 ### 8.8. `retrieved_memory[]`
 
