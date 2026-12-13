@@ -37,7 +37,10 @@ def export_training_artifact(
     registry_version,
     system_policy_sha256,
     split_manifest=None,
+    required_split='train',
 ):
+    if required_split not in {'train', 'dev', 'test'}:
+        raise ValueError('invalid artifact split')
     if not model_version or not registry_version:
         raise ValueError('explicit model_version and registry_version required')
     if not system_policy_sha256:
@@ -48,7 +51,7 @@ def export_training_artifact(
     if split_manifest is not None:
         split_records = [json.loads(line) for line in Path(split_manifest).read_text(encoding='utf-8').splitlines() if line.strip()]
         validate_splits(split_records)
-    validated = validate_candidates(records, independent_check, required_split='train')
+    validated = validate_candidates(records, independent_check, required_split=required_split)
     dataset = Path(dataset_path)
     dataset.parent.mkdir(parents=True, exist_ok=True)
     with dataset.open('x', encoding='utf-8') as stream:
@@ -72,9 +75,10 @@ def export_training_artifact(
         'dataset_path': str(dataset_path),
         'dataset_sha256': sha256_file(dataset),
         'record_count': len(validated),
+        'split': required_split,
         'records': entries,
         'gate': {
-            'all_split_train': True,
+            'all_split_train': required_split == 'train',
             'no_mock_source': True,
             'oracle_verified': True,
             'episode_terminal': True,
@@ -88,3 +92,22 @@ def export_training_artifact(
     Path(manifest_path).parent.mkdir(parents=True, exist_ok=True)
     Path(manifest_path).write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
     return manifest
+
+
+def load_exported_artifact(dataset_path, manifest_path, *, required_split=None):
+    """Read-only verification used by evaluation; never mutates the artifact."""
+    manifest = json.loads(Path(manifest_path).read_text(encoding='utf-8'))
+    if manifest.get('format') != EXPORT_FORMAT:
+        raise ValueError('unsupported artifact format')
+    if manifest.get('dataset_sha256') != sha256_file(dataset_path):
+        raise ValueError('artifact dataset hash mismatch')
+    entries = manifest.get('records') or []
+    records = [json.loads(line) for line in Path(dataset_path).read_text(encoding='utf-8').splitlines() if line.strip()]
+    if len(records) != manifest.get('record_count') or len(entries) != len(records):
+        raise ValueError('artifact record count mismatch')
+    for record, entry in zip(records, entries):
+        if entry.get('sample_id') != record.get('sample_id') or entry.get('record_sha256') != digest(record):
+            raise ValueError('artifact record hash mismatch')
+        if required_split is not None and record.get('split') != required_split:
+            raise ValueError(f'artifact split must be {required_split}')
+    return records, manifest

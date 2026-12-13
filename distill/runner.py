@@ -6,6 +6,7 @@ from .oracle import check_read_state
 from .teacher import WorkspaceTeacher
 from .mock_teacher import MockTeacher
 from .review import export_records
+from .sandbox import SandboxPolicy
 
 
 def run_mock_pilot(output_dir):
@@ -43,7 +44,9 @@ def run_mock_pilot(output_dir):
     return summary
 
 
-def run_teacher_pilot(output_dir):
+def run_teacher_pilot(output_dir, *, scenario_id='fixture_read', value=7,
+                      request_id='req_001', read_request_id='req_002', task_id='task_1',
+                      sandbox_policy=None):
     """Write the first TM request and pause at WAITING_TEACHER.
 
     The next snapshot is created only after the current TM decision is
@@ -51,22 +54,23 @@ def run_teacher_pilot(output_dir):
     """
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=False)
-    simulator = ReadStateSimulator()
+    policy = (sandbox_policy or SandboxPolicy()).validate()
+    simulator = ReadStateSimulator(value, request_id=request_id, read_request_id=read_request_id, task_id=task_id)
     teacher = WorkspaceTeacher(output / 'teacher')
     snapshot = simulator.initial()
-    request = teacher.submit('teacher_1', 'fixture_read', 'agent', {'snapshot': snapshot},
-                             context_policy='public_only_fresh_session')
+    request = teacher.submit('teacher_1', scenario_id, 'agent', {'snapshot': snapshot},
+                             context_policy='public_only_fresh_session', sandbox=policy.context())
     summary = {'mode': 'teacher_workspace', 'step': 1, 'status': 'WAITING_TEACHER',
                'scope': 'fixture_handoff_not_real_rollout', 'real_rollout': False,
-               'request_id': 'teacher_1', 'request_hash': request['request_hash'],
-               'episode_terminal': False, 'review_status': 'NOT_CREATED',
+               'scenario_id': scenario_id, 'request_id': 'teacher_1', 'request_hash': request['request_hash'],
+               'sandbox': policy.context(), 'episode_terminal': False, 'review_status': 'NOT_CREATED',
                'train_eligible': False, 'student_executed': False}
     (output / 'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding='utf-8')
     (output / 'events.json').write_text(json.dumps(simulator.events, ensure_ascii=False, indent=2), encoding='utf-8')
     return summary
 
 
-def advance_teacher_pilot(output_dir, *, expected_value):
+def advance_teacher_pilot(output_dir, *, expected_value, read_request_id='req_002', task_id=None):
     """Consume the current TM response, validate it, then create the next state."""
     output = Path(output_dir)
     teacher = WorkspaceTeacher(output / 'teacher')
@@ -94,13 +98,18 @@ def advance_teacher_pilot(output_dir, *, expected_value):
                        'request_id': request_id, 'episode_terminal': True,
                        'train_eligible': False}
         elif decision['type'] == 'call_tools' and len(requests) == 1:
-            simulator = ReadStateSimulator(expected_value)
-            next_snapshot = simulator.read(request['payload']['snapshot'])
-            next_request = teacher.submit('teacher_2', 'fixture_read', 'agent',
+            snapshot = request['payload']['snapshot']
+            simulator = ReadStateSimulator(expected_value, request_id=snapshot['request_id'],
+                                           read_request_id=read_request_id,
+                                           task_id=task_id or snapshot['task_id'])
+            next_snapshot = simulator.read(snapshot)
+            next_request = teacher.submit('teacher_2', request['scenario_id'], 'agent',
                                           {'snapshot': next_snapshot},
-                                          context_policy='public_only_fresh_session')
+                                          context_policy='public_only_fresh_session',
+                                          sandbox=request.get('sandbox'))
             summary = {'mode': 'teacher_workspace', 'step': 2, 'status': 'WAITING_TEACHER',
                        'scope': 'fixture_handoff_not_real_rollout', 'real_rollout': False,
+                       'scenario_id': request['scenario_id'],
                        'request_id': 'teacher_2', 'request_hash': next_request['request_hash'],
                        'episode_terminal': False, 'train_eligible': False}
         else:
@@ -109,7 +118,7 @@ def advance_teacher_pilot(output_dir, *, expected_value):
     return summary
 
 
-def collect_teacher_pilot(output_dir, *, expected_value, validator=None, store_path=None):
+def collect_teacher_pilot(output_dir, *, expected_value, validator=None, store_path=None, split='train'):
     """Validate TM responses and export review.jsonl with PENDING status.
 
     The private oracle value is passed by the caller and never written into the
@@ -135,12 +144,14 @@ def collect_teacher_pilot(output_dir, *, expected_value, validator=None, store_p
             quarantined.append({'request_id': request_id, 'reason': 'teacher_blocked'})
             continue
         request = teacher._read(path)
+        scenario_id = request['scenario_id']
         decision_type = response['output'].get('decision', {}).get('type')
+        sample_id = f'workspace_sample_{scenario_id}_{request_id}'
         candidate = {
-            'id': f'workspace_sample_{request_id}', 'kind': 'sample', 'dataset_version': 'root-sft/2.0',
-            'sample_id': f'workspace_sample_{request_id}', 'episode_id': 'fixture_episode',
-            'scenario_id': 'fixture_read', 'family_id': 'fixture_read', 'root_id': 'fixture_read',
-            'split_group_id': 'fixture_read', 'split': 'train', 'difficulty': 'easy',
+            'id': sample_id, 'kind': 'sample', 'dataset_version': 'root-sft/2.0',
+            'sample_id': sample_id, 'episode_id': f'{scenario_id}_episode',
+            'scenario_id': scenario_id, 'family_id': scenario_id, 'root_id': scenario_id,
+            'split_group_id': scenario_id, 'split': split, 'difficulty': 'easy',
             'input': request['payload']['snapshot'], 'target': response['output'],
             'provenance': {'source': 'workspace_teacher', 'teacher_role': 'agent',
                            'oracle_verified': True, 'episode_terminal': True,

@@ -46,7 +46,7 @@ class WorkspaceTeacher:
             raise ValueError('expected one JSONL record per request')
         return json.loads(lines[0])
 
-    def submit(self, request_id, scenario_id, role, payload, *, context_policy):
+    def submit(self, request_id, scenario_id, role, payload, *, context_policy, sandbox=None):
         if role not in ROLES:
             raise ValueError('unknown teacher role')
         if context_policy not in {'public_only_fresh_session', 'user_private', 'authoring'}:
@@ -67,6 +67,10 @@ class WorkspaceTeacher:
         record = {'format': 'teacher-request/1.0', 'request_id': request_id,
                   'scenario_id': scenario_id, 'role': role, 'context_policy': context_policy,
                   'payload': copy.deepcopy(payload)}
+        if sandbox is not None:
+            if not isinstance(sandbox, dict) or sandbox.get('mode') != 'sandbox_read_only':
+                raise ValueError('sandbox_read_only context required')
+            record['sandbox'] = copy.deepcopy(sandbox)
         record['request_hash'] = digest(record)
         path = self._path('requests', request_id)
         if path.exists():

@@ -5,18 +5,21 @@ from contracts.serialize import snapshot_id
 
 
 class ReadStateSimulator:
-    def __init__(self, value=7):
+    def __init__(self, value=7, *, request_id='req_001', read_request_id='req_002', task_id='task_1'):
         if type(value) is not int:
             raise ValueError('integer fixture required')
         self.value = value
+        self.request_id = request_id
+        self.read_request_id = read_request_id
+        self.task_id = task_id
         self.events = []
 
     def initial(self):
         schema={'type':'object','properties':{},'required':[],'additionalProperties':False}
-        snap={'schema_version':'root-step/2.0','request_id':'req_001','task_id':'task_1',
+        snap={'schema_version':'root-step/2.0','request_id':self.request_id,'task_id':self.task_id,
               'task_revision':1,'snapshot_id':'snap_000000000000',
               'trigger':{'type':'user_request','event_id':'evt_000001','turn_id':'turn_0001','payload':{}},
-              'task':{'task_id':'task_1','label':'Tác vụ thử — đọc giá trị','goal':'Đọc giá trị trạng thái thử nghiệm.',
+              'task':{'task_id':self.task_id,'label':'Tác vụ thử — đọc giá trị','goal':'Đọc giá trị trạng thái thử nghiệm.',
                       'status':'READY','revision':1,'acceptance_criteria':[{'criterion_id':'c1','text':'Giá trị đã được đọc và có nguồn.',
                       'required':True,'kind':'action_state','verification':'readback'}],
                       'facts':[],'open_questions':[],'steps':[],'pending_calls':[]},
@@ -37,7 +40,7 @@ class ReadStateSimulator:
 
     def read(self, snapshot):
         result=copy.deepcopy(snapshot)
-        result.update(request_id='req_002',task_revision=3,latest_message=None)
+        result.update(request_id=self.read_request_id,task_revision=3,latest_message=None)
         result['task']['revision']=3
         result['trigger']={'type':'tool_result','event_id':'evt_000003','turn_id':None,'payload':{}}
         result['observations']=[{'id':'obs_state','source':'test.read_state','source_event_ids':['evt_000002'],

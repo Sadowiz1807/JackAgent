@@ -12,6 +12,7 @@ class ModelConfig:
     quantization: dict
     lora: dict
     training: dict
+    weights_sha256: str | None = None
 
     @classmethod
     def load(cls, path):
@@ -23,4 +24,5 @@ class ModelConfig:
         training=data.get('training_proposal') or {}
         if not training:
             raise ValueError('training_proposal required for training config')
-        return cls(data['local_path'],data['revision'],False,data['quantization'],data['lora'],training)
+        return cls(data['local_path'],data['revision'],False,data['quantization'],data['lora'],training,
+                   data.get('weights_sha256'))

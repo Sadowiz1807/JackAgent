@@ -3,6 +3,7 @@
   "model_id": "Qwen/Qwen3-1.7B",
   "revision": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
   "local_path": "model/checkpoints/qwen3-1.7b-base",
+  "weights_sha256": "9abe17a7b9b78919a30ba3ece98e6946b6212548bff0979649571af2477eda63",
   "enable_thinking": false,
   "trust_remote_code": false,
   "quantization": {"load_in_4bit": true, "quant_type": "nf4", "double_quant": true, "compute_dtype": "bfloat16"},

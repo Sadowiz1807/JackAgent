@@ -32,7 +32,42 @@ def test_trainer_refuses_empty_or_unaccepted_dataset(tmp_path):
               run_id='smoke', system_policy='p' * 64, dry_run=True)
 
 
-def test_train_dry_run_accepts_only_exported_artifact(tmp_path):
+def test_train_dry_run_accepts_dev_artifact(tmp_path):
+    import hashlib
+    import json
+    from pathlib import Path
+    from distill.exporter import export_training_artifact
+    snapshot = json.loads(Path('contracts/fixtures/root-step-2.0.json').read_text(encoding='utf-8'))
+    target = json.loads(Path('contracts/fixtures/root-decision-finish-2.0.json').read_text(encoding='utf-8'))
+    base = {
+        'id': 'd', 'sample_id': 'd', 'kind': 'sample', 'dataset_version': 'root-sft/2.0',
+        'scenario_id': 'dev', 'family_id': 'dev', 'root_id': 'dev', 'split_group_id': 'dev',
+        'difficulty': 'easy', 'input': snapshot, 'target': target,
+        'review': {'status': 'ACCEPTED', 'reviewer': 'Sadowiz', 'reviewed_at': '2026-01-01T00:00:00Z'},
+        'provenance': {'source': 'workspace_teacher', 'oracle_verified': True,
+                       'episode_terminal': True, 'train_eligible': False},
+    }
+    train_record = dict(base, split='train', sample_id='t', id='t', scenario_id='train',
+                        family_id='train', root_id='train', split_group_id='train')
+    dev_record = dict(base, split='dev')
+    split = tmp_path / 'splits.jsonl'
+    split.write_text(''.join(json.dumps({'sample_id': r['sample_id'], 'split': r['split'],
+        'scenario_id': r['scenario_id'], 'family_id': r['family_id'], 'root_id': r['root_id'],
+        'split_group_id': r['split_group_id']}) + '\n' for r in (train_record, dev_record)), encoding='utf-8')
+    train_ds, train_manifest = tmp_path / 'train.jsonl', tmp_path / 'train.manifest.json'
+    dev_ds, dev_manifest = tmp_path / 'dev.jsonl', tmp_path / 'dev.manifest.json'
+    policy = hashlib.sha256(('p' * 64).encode()).hexdigest()
+    export_training_artifact([train_record], train_ds, train_manifest, lambda _: True,
+                             model_version='sm', registry_version='reg', system_policy_sha256=policy,
+                             split_manifest=split)
+    export_training_artifact([dev_record], dev_ds, dev_manifest, lambda _: True,
+                             model_version='sm', registry_version='reg', system_policy_sha256=policy,
+                             split_manifest=split, required_split='dev')
+    result = train(config_path='configs/root-qwen3-1.7b.json', dataset_path=train_ds,
+                   manifest_path=train_manifest, dev_dataset=dev_ds, dev_manifest=dev_manifest,
+                   output_dir=str(tmp_path / 'checkpoints'), run_id='devcheck',
+                   system_policy='p' * 64, dry_run=True)
+    assert result['dev_records'] == 1 and result['status'] == 'dry_run'
     import hashlib
     import json
     from pathlib import Path

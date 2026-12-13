@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 from decimal import Decimal
 import math
+from .sandbox import SandboxPolicy
 
 FEATURES = ('goal_progress', 'information_gain', 'evidence_gain', 'unrelated_actions', 'repetition', 'cost')
 
@@ -23,10 +24,13 @@ class RunConfig:
     calls_per_scenario: int = 120
     horizon: int = 3
     max_decisions: int = 9
+    sandbox_mode: str = 'sandbox_read_only'
+    sandbox_roots: tuple = ('data/datasets',)
 
     def validate(self):
         if not self.run_id:
             raise ValueError('run_id required')
+        SandboxPolicy(mode=self.sandbox_mode, allowed_roots=self.sandbox_roots).validate()
         if (self.calls_per_scenario, self.horizon, self.max_decisions) != (120, 3, 9):
             raise ValueError('policy must match approved 120 calls / 3 horizon / 9 max')
         if self.token_cap_per_scenario is not None and (type(self.token_cap_per_scenario) is not int or self.token_cap_per_scenario <= 0):
