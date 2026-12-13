@@ -11,6 +11,7 @@ class ModelConfig:
     enable_thinking: bool
     quantization: dict
     lora: dict
+    training: dict
 
     @classmethod
     def load(cls, path):
@@ -19,4 +20,7 @@ class ModelConfig:
             raise ValueError('decision model must use non-thinking mode')
         if not data.get('revision') or not data.get('local_path'):
             raise ValueError('pinned local artifact required')
-        return cls(data['local_path'],data['revision'],False,data['quantization'],data['lora'])
+        training=data.get('training_proposal') or {}
+        if not training:
+            raise ValueError('training_proposal required for training config')
+        return cls(data['local_path'],data['revision'],False,data['quantization'],data['lora'],training)

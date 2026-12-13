@@ -41,3 +41,63 @@ def run_mock_pilot(output_dir):
              'train_eligible':False,'student_executed':False,'real_rollout_enabled':False}
     (output/'summary.json').write_text(json.dumps(summary,indent=2),encoding='utf-8')
     return summary
+
+
+def run_teacher_pilot(output_dir):
+    """Write real TM requests and stop at WAITING_TEACHER. No mock output."""
+    output = Path(output_dir)
+    output.mkdir(parents=True, exist_ok=False)
+    simulator = ReadStateSimulator()
+    teacher = WorkspaceTeacher(output / 'teacher')
+    snapshot = simulator.initial()
+    requests = []
+    for index in range(2):
+        request_id = f'teacher_{index + 1}'
+        request = teacher.submit(request_id, 'fixture_read', 'agent', {'snapshot': snapshot},
+                                 context_policy='public_only_fresh_session')
+        requests.append({'request_id': request_id, 'request_hash': request['request_hash']})
+        if index == 0:
+            snapshot = simulator.read(snapshot)
+    summary = {'mode': 'teacher_workspace', 'steps': 2, 'status': 'WAITING_TEACHER',
+               'requests': requests, 'review_status': 'NOT_CREATED',
+               'train_eligible': False, 'student_executed': False}
+    (output / 'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding='utf-8')
+    (output / 'events.json').write_text(json.dumps(simulator.events, ensure_ascii=False, indent=2), encoding='utf-8')
+    return summary
+
+
+def collect_teacher_pilot(output_dir, *, expected_value, validator=None):
+    """Validate TM responses and export review.jsonl with PENDING status.
+
+    The private oracle value is passed by the caller and never written into the
+    teacher request. User review still decides ACCEPTED/REJECTED.
+    """
+    output = Path(output_dir)
+    teacher = WorkspaceTeacher(output / 'teacher')
+    requests = sorted((output / 'teacher' / 'requests').glob('*.jsonl'))
+    if not requests:
+        raise ValueError('no teacher requests found')
+    validator = validator or (lambda req, answer: check_read_state(
+        req['payload']['snapshot'], answer, expected_value=expected_value))
+    candidates = []
+    for path in requests:
+        request_id = path.stem
+        receipt = teacher.receive(request_id, validator)
+        if receipt is None:
+            raise ValueError(f'{request_id} is WAITING_TEACHER')
+        request = teacher._read(path)
+        candidates.append({
+            'id': f'workspace_sample_{request_id}', 'kind': 'sample', 'dataset_version': 'root-sft/2.0',
+            'sample_id': f'workspace_sample_{request_id}', 'episode_id': 'fixture_episode',
+            'scenario_id': 'fixture_read', 'family_id': 'fixture_read', 'root_id': 'fixture_read',
+            'split_group_id': 'fixture_read', 'split': 'dev', 'difficulty': 'easy',
+            'input': request['payload']['snapshot'], 'target': receipt['response']['output'],
+            'completion_source': 'workspace_teacher',
+            'provenance': {'source': 'workspace_teacher', 'train_eligible': True,
+                           'review_status': 'PENDING'},
+        })
+    export_records(candidates, output / 'review.jsonl')
+    summary = {'mode': 'teacher_workspace', 'status': 'REVIEW_PENDING', 'records': len(candidates),
+               'review_status': 'PENDING', 'train_eligible': False}
+    (output / 'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding='utf-8')
+    return summary

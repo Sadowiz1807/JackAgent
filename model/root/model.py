@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 class LocalPredictor:
-    def __init__(self, config, project_root, *, system_policy, context_limit, max_new_tokens):
+    def __init__(self, config, project_root, *, system_policy, context_limit, max_new_tokens, adapter_path=None):
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
         if not torch.cuda.is_available():
@@ -19,6 +19,9 @@ class LocalPredictor:
             quantization_config=BitsAndBytesConfig(load_in_4bit=True,bnb_4bit_quant_type=quant['quant_type'],
                 bnb_4bit_use_double_quant=quant['double_quant'],bnb_4bit_compute_dtype=dtype),
             device_map={'':0},torch_dtype=dtype,attn_implementation='sdpa')
+        if adapter_path is not None:
+            from peft import PeftModel
+            self.model = PeftModel.from_pretrained(self.model, adapter_path)
         self.model.eval()
         self.system_policy=system_policy
         self.context_limit=context_limit
