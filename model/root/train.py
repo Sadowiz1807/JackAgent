@@ -17,6 +17,29 @@ from contracts.serialize import serialize_canonical, serialize_prompt
 from model.root.config import ModelConfig
 
 SYSTEM_POLICY_MIN = 32
+ARTIFACT_FORMAT = 'root-sft-artifact/1.0'
+
+
+def _valid_review_time(value):
+    from datetime import datetime
+    try:
+        datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+    except (TypeError, ValueError) as exc:
+        raise ValueError('reviewed_at must be an ISO-8601 timestamp') from exc
+
+
+def sha256_file(path):
+    hasher = hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def digest_record(record):
+    return hashlib.sha256(
+        json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False).encode('utf-8')
+    ).hexdigest()
 
 
 def encode_training_record(record, tokenizer, max_length):
@@ -47,9 +70,12 @@ def validate_training_records(records: Iterable[dict], system_policy: str) -> li
         review = record.get('review') or {}
         if review.get('status') != 'ACCEPTED' or not review.get('reviewer') or not review.get('reviewed_at'):
             raise ValueError('explicit human ACCEPTED review required')
+        _valid_review_time(review['reviewed_at'])
         provenance = record.get('provenance') or {}
-        if provenance.get('train_eligible') is not True:
-            raise ValueError('record is not train_eligible=true')
+        if provenance.get('source') in {'mock_fixture', 'fixture', 'mock', 'diagnostic'}:
+            raise ValueError('mock/diagnostic source is not trainable')
+        if record.get('split') != 'train':
+            raise ValueError('training record split must be train')
         snapshot, target = record.get('input'), record.get('target')
         version = snapshot.get('schema_version') if isinstance(snapshot, dict) else None
         schema = {'root-step/2.0': 'root-step-2.0', 'root-step/2.1': 'root-step-2.1'}.get(version)
@@ -136,11 +162,50 @@ def _load_model(config: ModelConfig, project_root: Path):
     return model
 
 
-def train(*, config_path, dataset_path, output_dir, run_id, system_policy, project_root='.', max_steps=None, resume=None, dry_run=False):
+def load_training_artifact(dataset_path, manifest_path) -> tuple[list[dict], dict]:
+    """Load only a dataset/manifest pair produced by the export gate."""
+    manifest = json.loads(Path(manifest_path).read_text(encoding='utf-8'))
+    if manifest.get('format') != ARTIFACT_FORMAT:
+        raise ValueError('unsupported training artifact format')
+    if manifest.get('dataset_sha256') != sha256_file(dataset_path):
+        raise ValueError('training dataset hash does not match manifest')
+    gate = manifest.get('gate') or {}
+    required_gate = ('all_split_train', 'no_mock_source', 'oracle_verified', 'episode_terminal',
+                     'independent_check', 'split_manifest_checked')
+    if any(gate.get(key) is not True for key in required_gate):
+        raise ValueError('training artifact gate is incomplete')
+    if not manifest.get('model_version') or not manifest.get('registry_version') or not manifest.get('system_policy_sha256'):
+        raise ValueError('training artifact lacks model/registry/policy binding')
+    records = load_records(dataset_path)
+    entries = manifest.get('records') or []
+    if len(records) != manifest.get('record_count') or len(entries) != len(records):
+        raise ValueError('training artifact record count mismatch')
+    for record, entry in zip(records, entries):
+        if entry.get('sample_id') != record.get('sample_id') or entry.get('split') != 'train':
+            raise ValueError('training artifact record identity mismatch')
+        if entry.get('record_sha256') != digest_record(record):
+            raise ValueError('training artifact record hash mismatch')
+    return records, manifest
+
+
+def _hash_directory(path: Path) -> str:
+    hasher = hashlib.sha256()
+    for file in sorted(Path(path).rglob('*')):
+        if file.is_file():
+            hasher.update(str(file.relative_to(path)).replace('\\', '/').encode('utf-8'))
+            hasher.update(b'\0')
+            hasher.update(sha256_file(file).encode('ascii'))
+    return hasher.hexdigest()
+
+
+def train(*, config_path, dataset_path, manifest_path, output_dir, run_id, system_policy, project_root='.', max_steps=None, resume=None, dry_run=False):
     """Run QLoRA.  ``dry_run`` validates and tokenizes without loading weights."""
     root = Path(project_root)
     config = ModelConfig.load(config_path)
-    records = load_records(dataset_path)
+    records, artifact = load_training_artifact(dataset_path, manifest_path)
+    policy_sha = hashlib.sha256(system_policy.encode('utf-8')).hexdigest()
+    if artifact.get('system_policy_sha256') != policy_sha:
+        raise ValueError('system policy does not match exported artifact')
     validated = validate_training_records(records, system_policy)
     training = config.training
     max_length = int(training.get('sequence_length', 0))
@@ -166,19 +231,25 @@ def train(*, config_path, dataset_path, output_dir, run_id, system_policy, proje
     for record in validated:
         encoded.append(encode_training_record(build_training_prompt(record, system_policy), tokenizer, max_length))
     dataset_sha = hashlib.sha256(Path(dataset_path).read_bytes()).hexdigest()
+    memory_gate = 'not_run'
     manifest = {
         'run_id': run_id,
         'base_revision': config.revision,
         'base_path': config.local_path,
+        'base_artifact_sha256': _hash_directory(root / config.local_path) if not dry_run else None,
+        'artifact_manifest_sha256': sha256_file(manifest_path),
+        'model_version': artifact['model_version'],
+        'registry_version': artifact['registry_version'],
         'dataset_path': str(dataset_path),
         'dataset_sha256': dataset_sha,
         'records': len(validated),
-        'system_policy_sha256': hashlib.sha256(system_policy.encode('utf-8')).hexdigest(),
-        'sequence_length': max_length,
+        'system_policy_sha256': hashlib.sha256(system_policy.encode('utf-8')).hexdigest(),        'sequence_length': max_length,
         'micro_batch': micro_batch,
         'gradient_accumulation': gradient_accumulation,
         'learning_rate': learning_rate,
         'status': 'dry_run' if dry_run else 'trained',
+        'retention': 'keep_all_checkpoints',
+        'memory_gate': memory_gate,
     }
     if dry_run:
         return manifest
@@ -206,6 +277,18 @@ def train(*, config_path, dataset_path, output_dir, run_id, system_policy, proje
     ))
     model.config.use_cache = False
     model.enable_input_require_grads()
+    memory_gate = 'not_run'
+    if not dry_run and bool(training.get('memory_probe', True)):
+        import torch
+        model.train()
+        device = next(model.parameters()).device
+        probe_ids = torch.full((1, max_length), tokenizer.pad_token_id, dtype=torch.long, device=device)
+        probe_mask = torch.ones_like(probe_ids)
+        probe_loss = model(input_ids=probe_ids, attention_mask=probe_mask, labels=probe_ids).loss
+        probe_loss.backward()
+        model.zero_grad(set_to_none=True)
+        torch.cuda.empty_cache()
+        memory_gate = f'probed_{max_length}'
     arguments = TrainingArguments(
         output_dir=str(output / 'checkpoints'),
         per_device_train_batch_size=micro_batch,
@@ -217,7 +300,7 @@ def train(*, config_path, dataset_path, output_dir, run_id, system_policy, proje
         logging_steps=1,
         save_strategy='steps',
         save_steps=max(1, int(training.get('save_steps', 50))),
-        save_total_limit=1,
+        save_total_limit=None,
         report_to=[],
         remove_unused_columns=False,
         gradient_checkpointing=True,
@@ -238,6 +321,7 @@ def train(*, config_path, dataset_path, output_dir, run_id, system_policy, proje
     tokenizer.save_pretrained(adapter_dir)
     import torch
     manifest['status'] = 'trained'
+    manifest['memory_gate'] = memory_gate
     manifest['adapter_path'] = str(adapter_dir)
     manifest['peak_allocated_bytes'] = int(torch.cuda.max_memory_allocated())
     manifest['peak_reserved_bytes'] = int(torch.cuda.max_memory_reserved())
@@ -252,6 +336,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='QLoRA training for root decision model')
     parser.add_argument('--config', required=True)
     parser.add_argument('--dataset', required=True)
+    parser.add_argument('--manifest', required=True)
     parser.add_argument('--output-dir', default='model/checkpoints')
     parser.add_argument('--project-root', default='.')
     parser.add_argument('--run-id', required=True)
@@ -264,6 +349,7 @@ def main(argv=None):
     manifest = train(
         config_path=args.config,
         dataset_path=args.dataset,
+        manifest_path=args.manifest,
         output_dir=args.output_dir,
         run_id=args.run_id,
         system_policy=policy,

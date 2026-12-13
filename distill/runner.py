@@ -44,33 +44,77 @@ def run_mock_pilot(output_dir):
 
 
 def run_teacher_pilot(output_dir):
-    """Write real TM requests and stop at WAITING_TEACHER. No mock output."""
+    """Write the first TM request and pause at WAITING_TEACHER.
+
+    The next snapshot is created only after the current TM decision is
+    validated; this is a pause/resume episode, not a precomputed fixture pair.
+    """
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=False)
     simulator = ReadStateSimulator()
     teacher = WorkspaceTeacher(output / 'teacher')
     snapshot = simulator.initial()
-    requests = []
-    for index in range(2):
-        request_id = f'teacher_{index + 1}'
-        request = teacher.submit(request_id, 'fixture_read', 'agent', {'snapshot': snapshot},
-                                 context_policy='public_only_fresh_session')
-        requests.append({'request_id': request_id, 'request_hash': request['request_hash']})
-        if index == 0:
-            snapshot = simulator.read(snapshot)
-    summary = {'mode': 'teacher_workspace', 'steps': 2, 'status': 'WAITING_TEACHER',
-               'requests': requests, 'review_status': 'NOT_CREATED',
+    request = teacher.submit('teacher_1', 'fixture_read', 'agent', {'snapshot': snapshot},
+                             context_policy='public_only_fresh_session')
+    summary = {'mode': 'teacher_workspace', 'step': 1, 'status': 'WAITING_TEACHER',
+               'scope': 'fixture_handoff_not_real_rollout', 'real_rollout': False,
+               'request_id': 'teacher_1', 'request_hash': request['request_hash'],
+               'episode_terminal': False, 'review_status': 'NOT_CREATED',
                'train_eligible': False, 'student_executed': False}
     (output / 'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding='utf-8')
     (output / 'events.json').write_text(json.dumps(simulator.events, ensure_ascii=False, indent=2), encoding='utf-8')
     return summary
 
 
-def collect_teacher_pilot(output_dir, *, expected_value, validator=None):
+def advance_teacher_pilot(output_dir, *, expected_value):
+    """Consume the current TM response, validate it, then create the next state."""
+    output = Path(output_dir)
+    teacher = WorkspaceTeacher(output / 'teacher')
+    requests = sorted((output / 'teacher' / 'requests').glob('*.jsonl'))
+    if not requests:
+        raise ValueError('no teacher request')
+    latest = requests[-1]
+    request_id = latest.stem
+    request = teacher._read(latest)
+    receipt = teacher.receive(request_id, lambda req, answer: check_read_state(
+        req['payload']['snapshot'], answer, expected_value=expected_value))
+    if receipt is None:
+        raise ValueError(f'{request_id} is WAITING_TEACHER')
+    response = receipt['response']
+    if response['status'] == 'blocked':
+        summary = {'mode': 'teacher_workspace', 'status': 'QUARANTINED',
+                   'scope': 'fixture_handoff_not_real_rollout', 'real_rollout': False,
+                   'request_id': request_id, 'reason': 'teacher_blocked',
+                   'episode_terminal': False, 'train_eligible': False}
+    else:
+        decision = response['output']['decision']
+        if decision['type'] == 'finish':
+            summary = {'mode': 'teacher_workspace', 'status': 'EPISODE_TERMINAL',
+                       'scope': 'fixture_handoff_not_real_rollout', 'real_rollout': False,
+                       'request_id': request_id, 'episode_terminal': True,
+                       'train_eligible': False}
+        elif decision['type'] == 'call_tools' and len(requests) == 1:
+            simulator = ReadStateSimulator(expected_value)
+            next_snapshot = simulator.read(request['payload']['snapshot'])
+            next_request = teacher.submit('teacher_2', 'fixture_read', 'agent',
+                                          {'snapshot': next_snapshot},
+                                          context_policy='public_only_fresh_session')
+            summary = {'mode': 'teacher_workspace', 'step': 2, 'status': 'WAITING_TEACHER',
+                       'scope': 'fixture_handoff_not_real_rollout', 'real_rollout': False,
+                       'request_id': 'teacher_2', 'request_hash': next_request['request_hash'],
+                       'episode_terminal': False, 'train_eligible': False}
+        else:
+            raise ValueError('unexpected teacher decision for this step')
+    (output / 'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding='utf-8')
+    return summary
+
+
+def collect_teacher_pilot(output_dir, *, expected_value, validator=None, store_path=None):
     """Validate TM responses and export review.jsonl with PENDING status.
 
     The private oracle value is passed by the caller and never written into the
-    teacher request. User review still decides ACCEPTED/REJECTED.
+    teacher request. User review still decides ACCEPTED/REJECTED. Candidate
+    source is registered before review so review import cannot bootstrap source.
     """
     output = Path(output_dir)
     teacher = WorkspaceTeacher(output / 'teacher')
@@ -80,24 +124,46 @@ def collect_teacher_pilot(output_dir, *, expected_value, validator=None):
     validator = validator or (lambda req, answer: check_read_state(
         req['payload']['snapshot'], answer, expected_value=expected_value))
     candidates = []
+    quarantined = []
     for path in requests:
         request_id = path.stem
         receipt = teacher.receive(request_id, validator)
         if receipt is None:
             raise ValueError(f'{request_id} is WAITING_TEACHER')
+        response = receipt['response']
+        if response['status'] == 'blocked':
+            quarantined.append({'request_id': request_id, 'reason': 'teacher_blocked'})
+            continue
         request = teacher._read(path)
-        candidates.append({
+        decision_type = response['output'].get('decision', {}).get('type')
+        candidate = {
             'id': f'workspace_sample_{request_id}', 'kind': 'sample', 'dataset_version': 'root-sft/2.0',
             'sample_id': f'workspace_sample_{request_id}', 'episode_id': 'fixture_episode',
             'scenario_id': 'fixture_read', 'family_id': 'fixture_read', 'root_id': 'fixture_read',
-            'split_group_id': 'fixture_read', 'split': 'dev', 'difficulty': 'easy',
-            'input': request['payload']['snapshot'], 'target': receipt['response']['output'],
-            'completion_source': 'workspace_teacher',
-            'provenance': {'source': 'workspace_teacher', 'train_eligible': True,
-                           'review_status': 'PENDING'},
-        })
+            'split_group_id': 'fixture_read', 'split': 'train', 'difficulty': 'easy',
+            'input': request['payload']['snapshot'], 'target': response['output'],
+            'provenance': {'source': 'workspace_teacher', 'teacher_role': 'agent',
+                           'oracle_verified': True, 'episode_terminal': True,
+                           'train_eligible': False, 'review_status': 'PENDING'},
+        }
+        if decision_type == 'finish':
+            candidate['completion_source'] = 'model_finish'
+        candidates.append(candidate)
+    if store_path is not None:
+        from .store import ReviewStore
+        store = ReviewStore(store_path)
+        try:
+            store.register(candidates)
+        finally:
+            store.close()
+    if not candidates:
+        raise ValueError('all teacher responses were blocked/quarantined')
+    if candidates[-1]['target']['decision']['type'] != 'finish':
+        raise ValueError('episode is not terminal: last decision is not finish')
     export_records(candidates, output / 'review.jsonl')
     summary = {'mode': 'teacher_workspace', 'status': 'REVIEW_PENDING', 'records': len(candidates),
-               'review_status': 'PENDING', 'train_eligible': False}
+               'scope': 'fixture_handoff_not_real_rollout', 'real_rollout': False,
+               'quarantined': quarantined, 'review_status': 'PENDING', 'train_eligible': False,
+               'store': str(store_path) if store_path else None}
     (output / 'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding='utf-8')
     return summary

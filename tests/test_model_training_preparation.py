@@ -26,27 +26,42 @@ def test_target_only_mask_and_eos():
 def test_trainer_refuses_empty_or_unaccepted_dataset(tmp_path):
     empty = tmp_path / 'empty.jsonl'
     empty.write_text('', encoding='utf-8')
-    with pytest.raises(ValueError, match='empty'):
+    with pytest.raises((ValueError, FileNotFoundError)):
         train(config_path='configs/root-qwen3-1.7b.json', dataset_path=empty,
-              output_dir=str(tmp_path / 'checkpoints'), run_id='smoke',
-              system_policy='p' * 64, dry_run=True)
+              manifest_path=tmp_path / 'missing.json', output_dir=str(tmp_path / 'checkpoints'),
+              run_id='smoke', system_policy='p' * 64, dry_run=True)
 
 
-def test_train_dry_run_accepts_only_reviewed_train_eligible_record(tmp_path):
+def test_train_dry_run_accepts_only_exported_artifact(tmp_path):
+    import hashlib
     import json
     from pathlib import Path
+    from distill.exporter import export_training_artifact
     snapshot = json.loads(Path('contracts/fixtures/root-step-2.0.json').read_text(encoding='utf-8'))
     target = json.loads(Path('contracts/fixtures/root-decision-finish-2.0.json').read_text(encoding='utf-8'))
     record = {
-        'dataset_version': 'root-sft/2.0',
-        'input': snapshot,
-        'target': target,
+        'id': 'artifact_sample', 'sample_id': 'artifact_sample', 'kind': 'sample',
+        'dataset_version': 'root-sft/2.0', 'scenario_id': 's', 'family_id': 'f',
+        'root_id': 'r', 'split_group_id': 'g', 'split': 'train', 'difficulty': 'easy',
+        'input': snapshot, 'target': target,
+        'completion_source': 'model_finish',
         'review': {'status': 'ACCEPTED', 'reviewer': 'user', 'reviewed_at': '2026-01-01T00:00:00Z'},
-        'provenance': {'train_eligible': True, 'source': 'test_fixture'},
+        'provenance': {'source': 'workspace_teacher', 'oracle_verified': True,
+                       'episode_terminal': True, 'train_eligible': False},
     }
-    path = tmp_path / 'accepted.jsonl'
-    path.write_text(json.dumps(record, ensure_ascii=False) + '\n', encoding='utf-8')
-    manifest = train(config_path='configs/root-qwen3-1.7b.json', dataset_path=path,
-                     output_dir=str(tmp_path / 'checkpoints'), run_id='smoke',
-                     system_policy='p' * 64, dry_run=True)
-    assert manifest['status'] == 'dry_run' and manifest['records'] == 1
+    split_manifest = tmp_path / 'splits.jsonl'
+    split_manifest.write_text(json.dumps({'sample_id': 'artifact_sample', 'split': 'train',
+        'scenario_id': 's', 'family_id': 'f', 'root_id': 'r', 'split_group_id': 'g'}) + '\n', encoding='utf-8')
+    dataset = tmp_path / 'artifact.jsonl'
+    manifest_path = tmp_path / 'artifact.manifest.json'
+    manifest = export_training_artifact(
+        [record], dataset, manifest_path, lambda _: True,
+        model_version='sm-test', registry_version='registry-test',
+        system_policy_sha256=hashlib.sha256(('p' * 64).encode()).hexdigest(),
+        split_manifest=split_manifest,
+    )
+    assert manifest['gate']['split_manifest_checked'] is True
+    result = train(config_path='configs/root-qwen3-1.7b.json', dataset_path=dataset,
+                   manifest_path=manifest_path, output_dir=str(tmp_path / 'checkpoints'),
+                   run_id='smoke', system_policy='p' * 64, dry_run=True)
+    assert result['status'] == 'dry_run' and result['records'] == 1

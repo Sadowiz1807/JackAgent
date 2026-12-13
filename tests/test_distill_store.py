@@ -26,6 +26,17 @@ def test_import_resume_idempotent_and_immutable(tmp_path):
     finally:store.close()
 
 
+def test_import_without_registered_source_is_rejected(tmp_path):
+    record={'id':'missing','kind':'sample','input':{},'target':{}}
+    path=tmp_path/'review.jsonl';reviewed(path,[record])
+    store=ReviewStore(tmp_path/'audit.db')
+    try:
+        with pytest.raises(ValueError,match='unknown'):
+            store.import_review(path,'user',lambda _:True)
+    finally:
+        store.close()
+
+
 def test_invalid_batch_never_partially_approved(tmp_path):
     records=[{'id':i,'kind':'sample','target':{}} for i in ['a','b']]
     path=tmp_path/'review.jsonl';reviewed(path,records)
