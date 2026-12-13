@@ -118,6 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the Harness sandbox demo")
     parser.add_argument("--workdir", default="data/demo_project", help="sandbox project copy")
     parser.add_argument("--keep", action="store_true", help="keep previous sandbox state")
+    parser.add_argument("--embedding-config", help="local embedding model config for capability retrieval")
     args = parser.parse_args(argv)
 
     workdir = Path(args.workdir)
@@ -139,6 +140,10 @@ def main(argv: list[str] | None = None) -> int:
     config["resources"]["mode"] = "fake"
     config["model"]["model_version"] = "rule-demo/0.0.1"
     predictor = RuleRoot()
+    embedding = None
+    if args.embedding_config:
+        from model.embedding import EmbeddingConfig, LocalEmbedder
+        embedding = LocalEmbedder(EmbeddingConfig.load(args.embedding_config), PROJECT_ROOT)
     harness = Harness(
         store=store,
         registry=registry,
@@ -146,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
         config=config,
         predictor=predictor,
         project_root=str(workdir),
+        capability_embedding=embedding,
     )
     task_spec = {
         "label": "Tác vụ 1 — đặt âm lượng",

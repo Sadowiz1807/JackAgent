@@ -110,15 +110,23 @@ def rank_capabilities(
     documents = {name: (texts or {}).get(name) or capability_text(capability)
                  for name, capability in capabilities.items()}
     if embedding is not None:
-        query_vector = embedding(query)
-        vectors = {name: embedding(text) for name, text in documents.items()}
+        names = list(documents)
+        if hasattr(embedding, 'embed'):
+            query_vector = list(embedding.embed([query], query=True)[0])
+            vectors = [list(vector) for vector in embedding.embed([documents[name] for name in names], query=False)]
+        elif hasattr(embedding, 'encode'):
+            query_vector = list(embedding.encode(query))
+            vectors = [list(vector) for vector in embedding.encode([documents[name] for name in names])]
+        else:
+            query_vector = list(embedding(query))
+            vectors = [list(embedding(text)) for text in documents.values()]
 
         def cosine(vector):
             dot = sum(a * b for a, b in zip(query_vector, vector))
             norm = math.sqrt(sum(a * a for a in query_vector)) * math.sqrt(sum(b * b for b in vector))
             return dot / norm if norm else 0.0
 
-        ranked = sorted(((name, cosine(vector)) for name, vector in vectors.items()),
+        ranked = sorted(((name, cosine(vector)) for name, vector in zip(names, vectors)),
                         key=lambda item: (-item[1], item[0]))[:top_k]
     else:
         ranked = Bm25Index(documents).search(query, top_k=top_k)

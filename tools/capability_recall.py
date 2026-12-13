@@ -23,11 +23,17 @@ def main(argv=None):
     parser.add_argument('--cases', required=True)
     parser.add_argument('--top-k', type=int, default=12)
     parser.add_argument('--min-recall', type=float, default=1.0)
+    parser.add_argument('--embedding-config')
     args = parser.parse_args(argv)
     registry = Registry.build(args.project_root)
     cases = [json.loads(line) for line in Path(args.cases).read_text(encoding='utf-8-sig').splitlines() if line.strip()]
+    embedding = None
+    if args.embedding_config:
+        from model.embedding import EmbeddingConfig, LocalEmbedder
+        embedding = LocalEmbedder(EmbeddingConfig.load(args.embedding_config), args.project_root)
     report = recall_at_k(registry.resources.capabilities, cases, top_k=args.top_k,
-                         texts=registry.capability_texts())
+                         embedding=embedding, texts=registry.capability_texts())
+    report['embedding'] = args.embedding_config
     report['min_recall'] = args.min_recall
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if report['recall'] < args.min_recall:

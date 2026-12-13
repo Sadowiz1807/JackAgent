@@ -399,7 +399,7 @@ Chỉ `{name, version, description, input_schema, output_schema, execution{effec
 
 `capabilities[]` là **top-k ứng viên**, không phải toàn bộ registry. Context Builder truy vấn capability bằng BM25 (mặc định, local/deterministic) hoặc embedder do caller inject, trên `task.label + task.goal + latest_message.text_normalized`; `capabilities_top_k` mặc định 12. Capability thuộc `allowed_capabilities` của skill đã chọn **luôn được đưa vào** dù ngoài top-k. Registry đầy đủ vẫn là nguồn xác thực/permission; top-k chỉ giới hạn prompt, không chứng minh tool khác không tồn tại. Khi context thiếu, không được âm thầm bỏ capability bắt buộc của skill; phải cắt nguồn khác hoặc trả `context_overflow`.
 
-Capability search/describe là read-only và dùng cùng index; kết quả search không tự cấp quyền gọi. Recall@k phải được đo trên bộ case cố định; description/trigger examples là metadata cần cập nhật khi thêm tool. Embedder nếu dùng phải pin model/version và không được gọi mạng trong Harness.
+Capability search/describe là read-only và dùng cùng index; kết quả search không tự cấp quyền gọi. Recall@k phải được đo trên bộ case cố định; description/trigger examples là metadata cần cập nhật khi thêm tool. Embedder nếu dùng phải pin model/version và không được gọi mạng trong Harness. Embedding model tách khỏi decision model: đổi decision không cần re-index; đổi embedding phải re-index tool và chạy lại recall@k. Cache tool vector theo `embedding_model_version + registry_version`.
 
 ### 8.8. `retrieved_memory[]`
 

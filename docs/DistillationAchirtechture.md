@@ -333,6 +333,10 @@ Adapter có interface chung cho bốn role scenario_author/user/label/agent. Req
 | model/root/model.py | Load/inference, structured decode adapter, public snapshot → decision; không dispatch/state writes |
 | model/root/train.py | QLoRA/loss/masking, optimizer/scheduler, resume, checkpoint, merge/export và manifest |
 
+Format-only warm-up dùng `asr_json_form_20k.prompt_completion.jsonl` để học cú pháp JSON; manifest phải ghi `format_only=true`, `decision_eligible=false`, `train_eligible=false`. Nó không phải root-sft/2.0 và không được dùng để tuyên bố decision quality.
+
+Capability embedding dùng model riêng (Qwen3-Embedding-0.6B, config `configs/embedding-qwen3-0.6b.json`); đổi decision model không đổi index, đổi embedding model phải re-index và chạy recall@k. `tools/capability_recall.py` là cổng đo trước khi bật embedding làm mặc định.
+
 Distill gọi model code, không có vòng train thứ hai. Runtime nhận predictor qua injection, không import training. Python global theo quy trình user; không tự đổi virtualenv/WSL.
 
 ### 11.3. Profile thử nghiệm, không phải benchmark đã đạt

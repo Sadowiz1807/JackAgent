@@ -377,13 +377,120 @@ def train(*, config_path, dataset_path, manifest_path, output_dir, run_id, syste
     return manifest
 
 
+def train_format(*, config_path, corpus_path, corpus_manifest, output_dir, run_id, system_policy,
+                 model_version='format-warmup', registry_version='format-corpus', project_root='.',
+                 max_steps=None):
+    """Format-only JSON warm-up. Never claims decision eligibility."""
+    root = Path(project_root)
+    config = ModelConfig.load(config_path)
+    if not config.weights_sha256:
+        raise ValueError('pinned weights_sha256 required before format warm-up')
+    base_sha = _hash_directory(root / config.local_path)
+    if base_sha != config.weights_sha256:
+        raise ValueError('local base weights do not match pinned weights_sha256')
+    corpus = load_records(corpus_path)
+    if not corpus:
+        raise ValueError('format corpus is empty')
+    for record in corpus:
+        if record.get('format_only') is not True or record.get('train_eligible') is not False:
+            raise ValueError('format corpus must be format_only and not train_eligible')
+        if record.get('branch_control') != 'deferred_to_distill':
+            raise ValueError('format corpus must defer branch control')
+        completion = record.get('completion') or []
+        if len(completion) != 1 or completion[0].get('role') != 'assistant':
+            raise ValueError('format completion must be one assistant message')
+        target = json.loads(completion[0]['content'])
+        validate_schema(target, 'root-decision-2.0')
+        prompt = record.get('prompt') or []
+        if [item.get('role') for item in prompt] != ['system', 'user']:
+            raise ValueError('format prompt must be system+user')
+        if not isinstance(system_policy, str) or len(system_policy.strip()) < SYSTEM_POLICY_MIN:
+            raise ValueError('explicit system policy required')
+    training = config.training
+    max_length = int(training.get('sequence_length', 0))
+    if max_length <= 0:
+        raise ValueError('positive sequence_length required')
+    from transformers import AutoTokenizer
+    tokenizer_path = Path(config.local_path)
+    if not tokenizer_path.is_absolute():
+        tokenizer_path = root / tokenizer_path
+    tokenizer = AutoTokenizer.from_pretrained(tokenizer_path, local_files_only=True, trust_remote_code=False)
+    if tokenizer.pad_token_id is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    encoded = [encode_training_record(record, tokenizer, max_length) for record in corpus]
+    output = Path(output_dir) / run_id
+    if output.exists():
+        raise FileExistsError(f'run output exists: {output}')
+    output.mkdir(parents=True, exist_ok=True)
+    import torch
+    model = _load_model(config, root)
+    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+    from transformers import Trainer, TrainingArguments
+    model = prepare_model_for_kbit_training(
+        model, use_gradient_checkpointing=True,
+        gradient_checkpointing_kwargs={'use_reentrant': bool(training.get('gradient_checkpointing_use_reentrant', False))})
+    model = get_peft_model(model, LoraConfig(
+        r=int(config.lora['r']), lora_alpha=int(config.lora['alpha']),
+        lora_dropout=float(config.lora['dropout']), bias='none', task_type='CAUSAL_LM',
+        target_modules=list(config.lora['targets'])))
+    model.config.use_cache = False
+    model.enable_input_require_grads()
+    model.train()
+    device = next(model.parameters()).device
+    probe_ids = torch.full((1, max_length), tokenizer.pad_token_id, dtype=torch.long, device=device)
+    loss = model(input_ids=probe_ids, attention_mask=torch.ones_like(probe_ids), labels=probe_ids).loss
+    loss.backward()
+    model.zero_grad(set_to_none=True)
+    torch.cuda.empty_cache()
+    arguments = TrainingArguments(
+        output_dir=str(output / 'checkpoints'), per_device_train_batch_size=int(training.get('micro_batch', 1)),
+        gradient_accumulation_steps=int(training.get('gradient_accumulation', 1)),
+        learning_rate=float(training.get('learning_rate', 1e-4)), num_train_epochs=1.0,
+        max_steps=-1 if max_steps is None else int(max_steps), bf16=True, logging_steps=1,
+        save_strategy='steps', save_steps=100, save_total_limit=None, report_to=[],
+        remove_unused_columns=False, gradient_checkpointing=True,
+        gradient_checkpointing_kwargs={'use_reentrant': bool(training.get('gradient_checkpointing_use_reentrant', False))},
+        optim='paged_adamw_8bit', dataloader_pin_memory=False)
+    trainer = Trainer(model=model, args=arguments, train_dataset=DecisionDataset(encoded),
+                      data_collator=lambda batch: collate_batch(batch, tokenizer.pad_token_id),
+                      processing_class=tokenizer)
+    trainer.train()
+    adapter_dir = output / 'adapter'
+    model.save_pretrained(adapter_dir)
+    tokenizer.save_pretrained(adapter_dir)
+    manifest = {
+        'run_id': run_id, 'status': 'format_only_trained', 'format_only': True,
+        'decision_eligible': False, 'train_eligible': False,
+        'base_revision': config.revision, 'base_path': config.local_path,
+        'base_artifact_sha256': base_sha, 'weights_hash_verified': True,
+        'corpus_path': str(corpus_path), 'corpus_sha256': sha256_file(corpus_path),
+        'corpus_manifest': str(corpus_manifest), 'records': len(corpus),
+        'model_version': model_version, 'registry_version': registry_version,
+        'system_policy_sha256': hashlib.sha256(system_policy.encode('utf-8')).hexdigest(),
+        'sequence_length': max_length, 'max_steps': max_steps,
+        'memory_gate': f'probed_{max_length}', 'retention': 'keep_all_checkpoints',
+        'adapter_path': str(adapter_dir),
+        'peak_allocated_bytes': int(torch.cuda.max_memory_allocated()),
+        'peak_reserved_bytes': int(torch.cuda.max_memory_reserved()),
+    }
+    manifest_path = Path(output_dir).parent / 'manifests' / f'{run_id}.json'
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
+    (output / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
+    return manifest
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description='QLoRA training for root decision model')
     parser.add_argument('--config', required=True)
-    parser.add_argument('--dataset', required=True)
-    parser.add_argument('--manifest', required=True)
+    parser.add_argument('--dataset')
+    parser.add_argument('--manifest')
     parser.add_argument('--dev-dataset')
     parser.add_argument('--dev-manifest')
+    parser.add_argument('--format-corpus')
+    parser.add_argument('--format-manifest')
+    parser.add_argument('--model-version', default='format-warmup')
+    parser.add_argument('--registry-version', default='format-corpus')
     parser.add_argument('--output-dir', default='model/checkpoints')
     parser.add_argument('--project-root', default='.')
     parser.add_argument('--run-id', required=True)
@@ -393,20 +500,38 @@ def main(argv=None):
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args(argv)
     policy = Path(args.system_policy_file).read_text(encoding='utf-8')
-    manifest = train(
-        config_path=args.config,
-        dataset_path=args.dataset,
-        manifest_path=args.manifest,
-        dev_dataset=args.dev_dataset,
-        dev_manifest=args.dev_manifest,
-        output_dir=args.output_dir,
-        run_id=args.run_id,
-        system_policy=policy,
-        project_root=args.project_root,
-        max_steps=args.max_steps,
-        resume=args.resume,
-        dry_run=args.dry_run,
-    )
+    if args.format_corpus:
+        if not args.format_manifest:
+            parser.error('--format-manifest required with --format-corpus')
+        manifest = train_format(
+            config_path=args.config,
+            corpus_path=args.format_corpus,
+            corpus_manifest=args.format_manifest,
+            output_dir=args.output_dir,
+            run_id=args.run_id,
+            system_policy=policy,
+            model_version=args.model_version,
+            registry_version=args.registry_version,
+            project_root=args.project_root,
+            max_steps=args.max_steps,
+        )
+    else:
+        if not args.dataset or not args.manifest:
+            parser.error('--dataset and --manifest required for decision training')
+        manifest = train(
+            config_path=args.config,
+            dataset_path=args.dataset,
+            manifest_path=args.manifest,
+            dev_dataset=args.dev_dataset,
+            dev_manifest=args.dev_manifest,
+            output_dir=args.output_dir,
+            run_id=args.run_id,
+            system_policy=policy,
+            project_root=args.project_root,
+            max_steps=args.max_steps,
+            resume=args.resume,
+            dry_run=args.dry_run,
+        )
     print(json.dumps(manifest, ensure_ascii=False, indent=2))
 
 

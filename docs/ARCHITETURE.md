@@ -707,6 +707,7 @@ smodel/                          ← project root (working directory)
 │  └─ audio.py                   ← capture, VAD, endpointing
 │
 ├─ model/                        ← model code + artifact (ONLY nơi giữ quy ước 3 file Python)
+│  ├─ embedding.py              ← encoder retrieval độc lập (Qwen3-Embedding-0.6B)
 │  ├─ asr/
 │  │  ├─ model.py                ← ASR adapter
 │  │  ├─ config.py               ← config, validation, builder
@@ -812,7 +813,7 @@ smodel/                          ← project root (working directory)
 | Thư mục | Trách nhiệm | Nguồn chuẩn |
 |---|---|---|
 | `runtime/` | Harness: state, contract, quyền, khoá, recovery | HARNESS.md |
-| `model/` | Code package (`asr`, `root` — **đúng 3 file**) **và** artifact: `checkpoints/`, `exports/`, `manifests/` | ARCH §16.3 + RoadToDistillation |
+| `model/` | Code package (`asr`, `root` — **đúng 3 file**; `embedding.py` là encoder retrieval độc lập) **và** artifact: `checkpoints/`, `exports/`, `manifests/` | ARCH §16.3 + RoadToDistillation |
 | `resources/` | Code thực thi dùng chung; manifest `resource.json` | SKILL.md §6 |
 | `skills/` | Flow + allowed resources của từng skill | SKILL.md §5 |
 | `contracts/` | JSON Schema đóng, serializer, fixture | HARNESS.md §3–§14 |
@@ -826,6 +827,8 @@ smodel/                          ← project root (working directory)
 ### 16.3. Quy ước ba file Python (chỉ `model/`)
 
 `model/asr/` và `model/root/` **BẮT BUỘC** đúng ba file: `model.py`, `config.py`, `train.py`.
+
+`model/embedding.py` là encoder retrieval dùng chung, tách khỏi `model/root/`; nó không phải file thứ tư trong decision package và không được quyết định authorization.
 
 **BẮT BUỘC**: pipeline distill **không** thêm file thứ tư vào `model/root/`. Nó dùng thư mục hỗ trợ `distill/`. `model/root/train.py` sở hữu vòng train/loss/masking, checkpoint và export **ở mức model**, được `distill/train_qlora.py` gọi vào; không nhân đôi vòng train trong distill.
 

@@ -55,6 +55,16 @@ def test_embedding_injection_is_used_instead_of_bm25():
     assert names == ['audio.set_volume']
 
 
+def test_batch_embedder_object_is_supported():
+    class BatchEmbedder:
+        def embed(self, texts, *, query=False):
+            return [[1.0 if 'đặt' in text.lower() else 0.0] for text in texts]
+    registry = _registry()
+    names = [item['name'] for item in registry.project_capabilities(
+        'đặt âm lượng', top_k=1, embedding=BatchEmbedder())]
+    assert names == ['audio.set_volume']
+
+
 def test_snapshot_uses_top_k_capability_projection(rig):
     rig.harness.snapshot_builder.config['skills_top_k'] = 1
     rig.harness.snapshot_builder.config['capabilities_top_k'] = 2
