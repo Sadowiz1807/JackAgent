@@ -15,7 +15,7 @@ Tài liệu cụ thể hóa hạ tầng sinh dữ liệu, sandbox, review, datas
 | Nguyên tắc dữ liệu, QLoRA, split, cổng đánh giá | [RoadToDistillation.md](RoadToDistillation.md) |
 | Thiết kế hạ tầng và quyết định mới trong cuộc trao đổi hiện tại | Tài liệu này |
 
-**Lưu ý chuyển tiếp:** RoadToDistillation đã có banner chuyển tiếp sang Qwen3-1.7B và SM/TM; các đoạn chi tiết teacher-first/3–4B trong roadmap vẫn cần migration dần trước khi tuyên bố toàn bộ nguồn chuẩn freeze. Không âm thầm coi các cổng bảo vệ dữ liệu cũ đã bị bỏ. File này không tự cấp quyền sửa contract hành vi agent.
+**Trạng thái model:** Nemotron-Mini-4B-Instruct + adapter v6-nemotron4b-qlora-002 là model chính; Qwen đã bị loại khỏi artifact chính thức. Runtime dùng toàn bộ capability public trong snapshot, không BM25/embedding top-k; executor nạp khi call. Các quyết định SM/TM trước vẫn giữ. RoadToDistillation đã đồng bộ model chính; không dùng tài liệu này để tự cấp quyền sửa contract hành vi agent.
 
 **Mức hoàn thiện:** các lựa chọn đã xác nhận được đặc tả thành yêu cầu thiết kế. Endpoint/model ID TM chưa được cung cấp. Hướng kiểm soát nhánh đã được duyệt (§6.3); lịch fork/horizon/call cap và tie-break đã chốt ở §6.2. Trọng số/chuẩn hóa, trần token/chi phí và endpoint identity là cấu hình bắt buộc trước run thật, không gán mặc định. Một số chi tiết kỹ thuật bên dưới là phương án triển khai để review, không phải schema executable đã được kiểm thử.
 
@@ -23,7 +23,7 @@ Tài liệu cụ thể hóa hạ tầng sinh dữ liệu, sandbox, review, datas
 
 | ID | Quyết định |
 |---|---|
-| DA01 | SM (student model) hiện chọn Qwen/Qwen3-1.7B, chạy local, non-thinking; distill trên pretrained, không pretrain |
+| DA01 | SM (student model) chính thức: Nemotron-Mini-4B-Instruct + adapter v6-nemotron4b-qlora-002, chạy local, non-thinking; pretrained rồi distill, không pretrain |
 | DA02 | TM (teacher model) qua endpoint user cung cấp sau; chưa chốt provider/model ID; không giả định “GPT sol” là tên API hợp lệ |
 | DA03 | Sinh dữ liệu theo episode nhiều bước trong sandbox, không chỉ snapshot một bước |
 | DA04 | SM chủ động đề xuất decision; thiếu thông tin phải hỏi lại; TM đóng vai user để trả lời |
@@ -152,9 +152,9 @@ Mỗi task pack cần capability schemas, fake executors, deterministic state mo
 
 Thiếu executor/oracle ⇒ unsupported/quarantine, không gọi tool thật để lấp chỗ trống. Các pack ban đầu cụ thể sẽ theo yêu cầu user; không coi 50 câu CSV là danh mục bắt buộc. skill_created không thuộc runtime pilot.
 
-Khi số tool tăng, generator phải dùng đúng capability retrieval của runtime: BM25 local (hoặc embedding được inject), `capabilities_top_k`, và union capability bắt buộc của skill. Tool card/description/trigger examples là một phần của task pack; không nhồi toàn bộ registry vào prompt. Held-out tool/alias phải được tách khỏi train và đánh giá riêng; capability xuất hiện trong snapshot mới được coi là có thể gọi.
+Runtime không xếp hạng tool bằng BM25/embedding: Context Builder chiếu toàn bộ capability public của registry vào snapshot để root chọn trực tiếp; executor binding vẫn riêng và nạp khi call. Generator/eval dùng đúng full catalog đó; nếu context không đủ phải báo context_overflow, không cắt tool. Held-out tool/alias vẫn phải tách khỏi train khi đánh giá khả năng tổng quát hóa.
 
-Hướng A dùng `distill/harness_runner.py`: copy project vào `data/sandbox/<run>`, chạy Harness với fake executor, không dùng OS executor, không xóa dữ liệu. Output candidate vẫn PENDING; user review mới được train. Nếu snapshot dài hơn profile 2048, không truncate: giảm top-k/observation hoặc dùng profile đã probe; seq 3072 trên RTX 4060 8 GB đã vượt VRAM và không được coi là profile an toàn.
+Hướng A dùng `distill/harness_runner.py`: copy project vào `data/sandbox/<run>`, chạy Harness với fake executor, không dùng OS executor, không xóa dữ liệu. Output candidate vẫn PENDING; user review mới được train. Nếu snapshot dài hơn profile 2048, không truncate JSON/capability; dùng profile đã probe hoặc điều chỉnh cách tổ chức snapshot theo contract mới trước khi train; seq 3072 trên RTX 4060 8 GB đã vượt VRAM và không được coi là profile an toàn.
 
 ## 6. Sandbox hai nhánh
 
@@ -320,12 +320,12 @@ Adapter có interface chung cho bốn role scenario_author/user/label/agent. Req
 
 ### 11.1. Student hiện tại
 
-- Repo: Qwen/Qwen3-1.7B.
-- Revision đã tải: 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e.
-- Local path: model/checkpoints/qwen3-1.7b-base/.
+- Repo: nvidia/Nemotron-Mini-4B-Instruct.
+- Revision đã tải: 791833e92ebddb0bc2c1007f6d2b6764f886a2ae.
+- Local path: model/checkpoints/Nemotron-Mini-4B-Instruct/.
 - Non-thinking qua chat template; không strip CoT rồi coi là pass.
-- Đã smoke-test NF4/BF16 và backward LoRA, không optimizer step. Chưa kiểm chứng contract quality hay peak train 2048 tokens.
-- Config cài đặt: configs/root-qwen3-1.7b.json; bằng chứng installation ở model/manifests/. Model/profile đọc từ config, không hardcode trong pipeline.
+- Đã train adapter v6-nemotron4b-qlora-002 (50 bước, epoch 1) trên subset 959 train/410 dev; notebook train đạt 20/20 JSON/schema/echo/tool/arguments. Chưa đủ bằng chứng production trên dữ liệu mới.
+- Config cài đặt: configs/root-nemotron-mini-4b.json; manifest model/manifests/v6-nemotron4b-qlora-002.json; adapter ở model/checkpoints/v6-nemotron4b-qlora-002/adapter/.
 
 ### 11.2. Trách nhiệm ba file
 
@@ -337,7 +337,7 @@ Adapter có interface chung cho bốn role scenario_author/user/label/agent. Req
 
 Format-only warm-up dùng `asr_json_form_20k.prompt_completion.jsonl` để học cú pháp JSON; manifest phải ghi `format_only=true`, `decision_eligible=false`, `train_eligible=false`. Nó không phải root-sft/2.0 và không được dùng để tuyên bố decision quality.
 
-Capability embedding dùng model riêng (Qwen3-Embedding-0.6B, config `configs/embedding-qwen3-0.6b.json`); đổi decision model không đổi index, đổi embedding model phải re-index và chạy recall@k. `tools/capability_recall.py` là cổng đo trước khi bật embedding làm mặc định.
+Không dùng model embedding hoặc BM25 để xếp hạng tool trong runtime. Root Nemotron-Mini-4B-Instruct là model chính; Qwen đã bị loại khỏi artifact chính thức. Executor implementation chỉ được nạp khi call dispatch.
 
 Distill gọi model code, không có vòng train thứ hai. Runtime nhận predictor qua injection, không import training. Python global theo quy trình user; không tự đổi virtualenv/WSL.
 

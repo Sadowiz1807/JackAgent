@@ -1,0 +1,45 @@
+{
+  "status": "comparison_candidate",
+  "model_id": "nvidia/Nemotron-Mini-4B-Instruct",
+  "revision": "791833e92ebddb0bc2c1007f6d2b6764f886a2ae",
+  "local_path": "model/checkpoints/Nemotron-Mini-4B-Instruct",
+  "weights_sha256": "b4b6ba8532b216a2c2c035326421226bab6a676f8d669ba2a244ac5754db2130",
+  "enable_thinking": false,
+  "trust_remote_code": false,
+  "quantization": {
+    "load_in_4bit": true,
+    "quant_type": "nf4",
+    "double_quant": true,
+    "compute_dtype": "bfloat16"
+  },
+  "lora": {
+    "r": 16,
+    "alpha": 32,
+    "dropout": 0.05,
+    "targets": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj",
+      "up_proj",
+      "down_proj"
+    ]
+  },
+  "training_proposal": {
+    "sequence_length": 2048,
+    "micro_batch": 1,
+    "gradient_accumulation": 8,
+    "learning_rate": 0.0001,
+    "epochs": 1,
+    "gradient_checkpointing_use_reentrant": false,
+    "requires_2048_token_memory_test": true,
+    "save_steps": 50,
+    "early_stop_train_loss": 0.0001,
+    "chunked_target_loss": true
+  },
+  "teacher": {
+    "provider": "pending_user_confirmation",
+    "model": null
+  },
+  "requires_user_accepted_dataset": true
+}

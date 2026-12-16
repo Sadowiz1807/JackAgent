@@ -27,7 +27,7 @@ def test_trainer_refuses_empty_or_unaccepted_dataset(tmp_path):
     empty = tmp_path / 'empty.jsonl'
     empty.write_text('', encoding='utf-8')
     with pytest.raises((ValueError, FileNotFoundError)):
-        train(config_path='configs/root-qwen3-1.7b.json', dataset_path=empty,
+        train(config_path='configs/root-nemotron-mini-4b.json', dataset_path=empty,
               manifest_path=tmp_path / 'missing.json', output_dir=str(tmp_path / 'checkpoints'),
               run_id='smoke', system_policy='p' * 64, dry_run=True)
 
@@ -63,7 +63,7 @@ def test_train_dry_run_accepts_dev_artifact(tmp_path):
     export_training_artifact([dev_record], dev_ds, dev_manifest, lambda _: True,
                              model_version='sm', registry_version='reg', system_policy_sha256=policy,
                              split_manifest=split, required_split='dev')
-    result = train(config_path='configs/root-qwen3-1.7b.json', dataset_path=train_ds,
+    result = train(config_path='configs/root-nemotron-mini-4b.json', dataset_path=train_ds,
                    manifest_path=train_manifest, dev_dataset=dev_ds, dev_manifest=dev_manifest,
                    output_dir=str(tmp_path / 'checkpoints'), run_id='devcheck',
                    system_policy='p' * 64, dry_run=True)
@@ -96,7 +96,7 @@ def test_train_dry_run_accepts_dev_artifact(tmp_path):
         split_manifest=split_manifest,
     )
     assert manifest['gate']['split_manifest_checked'] is True
-    result = train(config_path='configs/root-qwen3-1.7b.json', dataset_path=dataset,
+    result = train(config_path='configs/root-nemotron-mini-4b.json', dataset_path=dataset,
                    manifest_path=manifest_path, output_dir=str(tmp_path / 'checkpoints'),
                    run_id='smoke', system_policy='p' * 64, dry_run=True)
     assert result['status'] == 'dry_run' and result['records'] == 1

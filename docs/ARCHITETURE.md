@@ -214,9 +214,7 @@ Mỗi inference phải thỏa:
 
 `tokens(system + task snapshot + tools + observations) + output_budget <= context_limit`.
 
-Cắt theo cấu trúc: bỏ retrieval kém liên quan, rút log tool, giữ ID để đọc lại. Không cắt ngang JSON, schema, giá trị parameter hoặc tiêu chí hoàn tất. Nếu vẫn quá lớn, trả context_overflow có kiểm soát; chia nhỏ việc đọc, tăng retrieval precision hoặc dùng model khác. Không âm thầm mất nguồn chứng minh.
-
-Skill/capability retrieval dùng lexical (BM25) + semantic search; `capabilities_top_k` giới hạn ứng viên trong prompt, còn registry đầy đủ vẫn là nguồn xác thực. Capability bắt buộc của skill đã chọn luôn được giữ; context không đủ thì cắt nguồn khác hoặc `context_overflow`, không âm thầm bỏ tool. Danh sách top-k không phải bằng chứng hệ thống không có tool khác. Cung cấp capability search/describe (read-only, cùng index) để root mở rộng tìm kiếm khi cần; ID mới chỉ được gọi sau khi schema đã xuất hiện trong snapshot tiếp theo. Recall@k phải được đo trên case cố định trước khi tăng catalog.
+Cắt theo cấu trúc: chỉ rút memory/observation/skill không bảo vệ và giữ ID để đọc lại; không cắt ngang JSON, schema, tiêu chí hoàn tất hoặc bỏ capability công khai. Không định dùng BM25/embedding top-k để chọn tool ở runtime: toàn bộ capability public trong registry được đưa vào snapshot để root trực tiếp quyết định. Executor binding nội bộ và permission scope không vào prompt; executor chỉ được nạp khi dispatch call. Nếu ngân sách context không đủ chứa đủ tool public và dữ liệu bảo vệ, trả `context_overflow` có kiểm soát, không âm thầm bỏ tool.
 
 Facts ổn định tách khỏi snapshot trạng thái có revision. Thông tin ngoài web/tool là dữ liệu được dẫn nguồn, không phải chỉ dẫn được phép thay policy. Summary không biến suy đoán thành fact và không tự cấp quyền.
 
@@ -548,9 +546,9 @@ Không dùng confidence do model tự khai làm xác suất đúng. ASR confiden
 
 Capability record chứa name/version, mô tả, input/output schema, executor binding, side effects, resource lock templates, idempotency, timeout, cancellation, retry và verification. Executor binding là dữ liệu nội bộ, không phải code do root tùy ý sinh để chạy.
 
-Thêm capability: triển khai adapter → khai báo schema → contract test và sandbox test → đăng ký version → tạo embedding/index nếu có → đánh giá root với khả năng mới. Chỉ có mô tả mà chưa có executor thì capability chưa executable.
+Thêm capability: triển khai adapter → khai báo schema → contract test và sandbox test → đăng ký version → đánh giá root với khả năng mới. Chỉ có mô tả mà chưa có executor thì capability chưa executable.
 
-Capability index mặc định dùng BM25 local trên name/description/input/output schema; caller có thể inject embedding scorer nhưng Harness không tự gọi dịch vụ embedding. `capabilities_top_k` (mặc định 12) giới hạn public view; capability bắt buộc của skill đã chọn luôn được union vào. Authorization, schema và executor vẫn đọc registry đầy đủ, không đọc top-k. Khi catalog tăng, phải đo recall@k trên scenario và cập nhật description/skill trigger; không thêm toàn bộ tool vào prompt. `tools/capability_recall.py` là công cụ đo recall trên case JSONL.
+Không có bước xếp hạng tool BM25/embedding trong runtime: `public_capabilities()` chiếu toàn bộ tool public vào snapshot và root chọn trực tiếp. Authorization, validator và scheduler tiếp tục đọc registry đầy đủ. Khi số tool tăng khiến toàn bộ public schema vượt context, phải thiết kế discovery/contract mới có version và test, hoặc trả context_overflow; không tự quay lại top-k âm thầm.
 
 Skill record có `skill_id/version`, trigger, variables, steps/dependencies, conditions, completion checks, provenance và trạng thái `validated/draft`. **Định dạng nguồn và quy tắc đầy đủ ở [SKILL.md](../SKILL.md)** — skill là dữ liệu Markdown, không phải code. Skill chia bốn namespace: `system.` (tài nguyên thiết bị), `ops.` (app/web), `research.` (tìm thông tin, read-only), và `skill_created` (meta). Thêm quy trình kết hợp tool cũ không bắt buộc thêm nhãn hoặc fine-tune. Skill tự học chỉ active khi cấu trúc, binding tool và cách kiểm chứng pass; phần không đủ bằng chứng giữ draft.
 
@@ -694,7 +692,6 @@ smodel/                          ← project root (working directory)
 │  ├─ router.py                  ← explicit binding, routing buffer
 │  ├─ questions.py               ← business/confirmation/routing question
 │  ├─ snapshot.py                ← context builder, token budget, snapshot_id
-│  ├─ retrieval.py               ← BM25/embedding capability top-k
 │  ├─ validate.py                ← V1–V21, criteria, evidence
 │  ├─ resolve.py                 ← grounding: quote→offset, pointer, đơn vị
 │  ├─ permissions.py             ← effect→policy, HMAC confirmation token
@@ -707,7 +704,6 @@ smodel/                          ← project root (working directory)
 │  └─ audio.py                   ← capture, VAD, endpointing
 │
 ├─ model/                        ← model code + artifact (ONLY nơi giữ quy ước 3 file Python)
-│  ├─ embedding.py              ← encoder retrieval độc lập (Qwen3-Embedding-0.6B)
 │  ├─ asr/
 │  │  ├─ model.py                ← ASR adapter
 │  │  ├─ config.py               ← config, validation, builder
@@ -783,7 +779,6 @@ smodel/                          ← project root (working directory)
 │
 ├─ tools/                        ← CLI tiện ích
 │  ├─ compile_skills.py          ← SKILL.md → skill.compiled.json
-│  ├─ capability_recall.py       ← BM25/embedding recall@k case runner
 │  ├─ build_index.py             ← resource.json → resources.index.json
 │  ├─ probe_hardware.py          ← D10: VRAM/RAM → profile
 │  └─ review_data.py             ← D13: công cụ review của user
@@ -814,7 +809,7 @@ smodel/                          ← project root (working directory)
 | Thư mục | Trách nhiệm | Nguồn chuẩn |
 |---|---|---|
 | `runtime/` | Harness: state, contract, quyền, khoá, recovery | HARNESS.md |
-| `model/` | Code package (`asr`, `root` — **đúng 3 file**; `embedding.py` là encoder retrieval độc lập) **và** artifact: `checkpoints/`, `exports/`, `manifests/` | ARCH §16.3 + RoadToDistillation |
+| `model/` | Code package (`asr`, `root` — **đúng 3 file**) **và** artifact: `checkpoints/`, `exports/`, `manifests/` | ARCH §16.3 + RoadToDistillation |
 | `resources/` | Code thực thi dùng chung; manifest `resource.json` | SKILL.md §6 |
 | `skills/` | Flow + allowed resources của từng skill | SKILL.md §5 |
 | `contracts/` | JSON Schema đóng, serializer, fixture | HARNESS.md §3–§14 |
@@ -829,7 +824,7 @@ smodel/                          ← project root (working directory)
 
 `model/asr/` và `model/root/` **BẮT BUỘC** đúng ba file: `model.py`, `config.py`, `train.py`.
 
-`model/embedding.py` là encoder retrieval dùng chung, tách khỏi `model/root/`; nó không phải file thứ tư trong decision package và không được quyết định authorization.
+Không còn encoder embedding trong runtime; root model nhận toàn bộ capability public và trực tiếp chọn tool.
 
 **BẮT BUỘC**: pipeline distill **không** thêm file thứ tư vào `model/root/`. Nó dùng thư mục hỗ trợ `distill/`. `model/root/train.py` sở hữu vòng train/loss/masking, checkpoint và export **ở mức model**, được `distill/train_qlora.py` gọi vào; không nhân đôi vòng train trong distill.
 

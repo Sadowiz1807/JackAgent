@@ -81,7 +81,6 @@ class SnapshotBuilder:
         *,
         memory: MemoryService | None = None,
         token_counter: Callable[[str], int] | None = None,
-        capability_embedding: Callable[[str], list[float]] | None = None,
     ) -> None:
         self.store = store
         self.registry = registry
@@ -89,7 +88,6 @@ class SnapshotBuilder:
         self.config = config
         self.memory = memory
         self.token_counter = token_counter or self._estimate
-        self.capability_embedding = capability_embedding
 
     # ------------------------------------------------------------------
     def build(
@@ -148,17 +146,9 @@ class SnapshotBuilder:
         if latest_message:
             query = f"{query} {latest_message.get('text_normalized') or latest_message.get('text_raw') or ''}"
         skills = self.registry.project_skills(query, top_k=int(self.config.get("skills_top_k", 5)))
-        required_capabilities = []
-        for skill in skills:
-            for name in skill.get("allowed_capabilities", []):
-                if name not in required_capabilities:
-                    required_capabilities.append(name)
-        capabilities = self.registry.project_capabilities(
-            query,
-            top_k=int(self.config.get("capabilities_top_k", 12)),
-            required=required_capabilities,
-            embedding=self.capability_embedding,
-        )
+        # Root sees all public tools; no runtime BM25/embedding pre-ranking.
+        # Executor binding remains private and loads only when a call dispatches.
+        capabilities = self.registry.public_capabilities()
         retrieved_memory = (
             [
                 {
@@ -214,8 +204,7 @@ class SnapshotBuilder:
         }
         if any(skill.get('flow_variants') for skill in skills):
             summary['schema_version'] = 'root-step/2.1'
-        summary = self._fit(summary, limit, output_reserve, template,
-                            protected_capabilities=required_capabilities)
+        summary = self._fit(summary, limit, output_reserve, template)
         final_id = snapshot_id(summary)
         summary["snapshot_id"] = final_id
         usage = self._usage(summary, template)
@@ -276,10 +265,8 @@ class SnapshotBuilder:
                 protected.add(str(step["result_ref"]))
         return protected
 
-    def _fit(self, snapshot: dict[str, Any], limit: int, output_reserve: int, template: str,
-             *, protected_capabilities: Iterable[str] = ()) -> dict[str, Any]:
+    def _fit(self, snapshot: dict[str, Any], limit: int, output_reserve: int, template: str) -> dict[str, Any]:
         protected = self._protected_observations(snapshot)
-        protected_caps = set(protected_capabilities)
         while self._usage(snapshot, template) + output_reserve > limit:
             if snapshot["retrieved_memory"]:
                 snapshot["retrieved_memory"].pop(0)
@@ -295,15 +282,9 @@ class SnapshotBuilder:
             if snapshot["skills"]:
                 snapshot["skills"].pop()
                 continue
-            if snapshot["capabilities"]:
-                removable = [index for index, capability in enumerate(snapshot["capabilities"])
-                             if capability["name"] not in protected_caps]
-                if removable:
-                    snapshot["capabilities"].pop(removable[0])
-                    continue
             raise error(
                 "context_overflow",
-                "snapshot exceeds context limit and only evidence-protected observations remain",
+                "snapshot exceeds context limit; full capability catalog and protected observations must fit",
             )
         return snapshot
 

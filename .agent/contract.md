@@ -120,11 +120,12 @@
 | D12 | Skill gốc thuộc MVP; skill tự học không thuộc MVP. skill_created hiện là draft thông tin, không executable và không chặn bootstrap; tự tạo skill hoãn sang phiên bản sau. |
 | D13 | User review từng sample trong MVP; agent không tự duyệt, audit lô không thay acceptance từng sample |
 | D14 | **Không pretrain từ đầu**; dùng pretrained rồi distill |
-| D15 | Student mục tiêu 3–4B; distill là hướng chính |
+| D15 | Student mục tiêu 3–4B; distill là hướng chính. Model chính đã chốt: Nemotron-Mini-4B-Instruct (adapter v6-nemotron4b-qlora-002); Qwen từng dùng làm đối chứng/backup, đã bỏ khỏi artifact chính thức. |
 | — | Tách `model_version` và `registry_version` (HARNESS §3.5) |
 | — | Research **chỉ read-only**; `ops.` full control ⇒ tách skill theo bản chất (S19/S20) |
 | — | Quota research là **giới hạn con** của `tool_calls` |
 | — | Resource manifest là `resource.json`; đường dẫn luôn tương đối dự án |
+| — | Runtime không dùng BM25/embedding top-k để xếp hạng tool; Context Builder đưa toàn bộ capability public vào snapshot, root trực tiếp chọn; executor nạp khi call. |
 | — | `distill/` hỗ trợ dữ liệu/điều phối và được gọi model code; model sở hữu train/checkpoint/export. Checkpoint ở `model/checkpoints/`, export ở `model/exports/`. Đây là quyết định D04 đã được Sadowiz xác nhận lại. |
 
 ---

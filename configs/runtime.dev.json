@@ -8,7 +8,10 @@
     "external_search_enabled": true,
     "cross_task_context": "explicit_reference_only",
     "auto_complete_enabled": true,
-    "confirmation_required_effects": ["destructive", "external"],
+    "confirmation_required_effects": [
+      "destructive",
+      "external"
+    ],
     "max_parallel_calls": 1,
     "skill_enforcement": "strict",
     "research_lang": "vi_then_en",
@@ -30,6 +33,5 @@
   "resources": {
     "mode": "fake"
   },
-  "skills_top_k": 8,
-  "capabilities_top_k": 12
+  "skills_top_k": 8
 }

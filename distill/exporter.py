@@ -14,6 +14,7 @@ from pathlib import Path
 from .dataset import validate_candidates
 from .review import digest
 from .splits import validate_splits
+from contracts.split_integrity import bind_records, inventory_hash
 
 EXPORT_FORMAT = 'root-sft-artifact/1.0'
 EXPORTER_VERSION = '1.0.0'
@@ -48,9 +49,11 @@ def export_training_artifact(
     for path in (dataset_path, manifest_path):
         if Path(path).exists():
             raise FileExistsError(f'export target exists: {path}')
-    if split_manifest is not None:
-        split_records = [json.loads(line) for line in Path(split_manifest).read_text(encoding='utf-8').splitlines() if line.strip()]
-        validate_splits(split_records)
+    if split_manifest is None:
+        raise ValueError('complete split inventory required')
+    split_records = [json.loads(line) for line in Path(split_manifest).read_text(encoding='utf-8').splitlines() if line.strip()]
+    records = list(records)
+    bind_records(records, split_records)
     validated = validate_candidates(records, independent_check, required_split=required_split)
     dataset = Path(dataset_path)
     dataset.parent.mkdir(parents=True, exist_ok=True)
@@ -77,6 +80,8 @@ def export_training_artifact(
         'record_count': len(validated),
         'split': required_split,
         'records': entries,
+        'split_inventory': split_records,
+        'split_inventory_sha256': inventory_hash(split_records),
         'gate': {
             'all_split_train': required_split == 'train',
             'no_mock_source': True,

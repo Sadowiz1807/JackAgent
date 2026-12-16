@@ -65,14 +65,12 @@ def test_batch_embedder_object_is_supported():
     assert names == ['audio.set_volume']
 
 
-def test_snapshot_uses_top_k_capability_projection(rig):
+def test_snapshot_includes_full_public_capability_catalog(rig):
     rig.harness.snapshot_builder.config['skills_top_k'] = 1
-    rig.harness.snapshot_builder.config['capabilities_top_k'] = 2
     rig.root.push({'decision': {'type': 'report_blocked', 'reason_code': 'x', 'message': 'x',
                                 'missing_capabilities': [], 'missing_resources': []}})
     rig.start(text='đặt âm lượng loa')
     snapshot = rig.root.prompts[0]
     names = [item['name'] for item in snapshot['capabilities']]
-    assert 'audio.set_volume' in names
-    assert len(names) == 2
+    assert set(names) == {name for name in rig.registry.resources.capabilities}
     assert len(snapshot['skills']) == 1

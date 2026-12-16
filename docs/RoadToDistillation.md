@@ -1,10 +1,10 @@
 # RoadToDistillation.md — Lộ trình distill model quyết định
 
-Phiên bản tài liệu: **1.3 — CHUYỂN TIẾP SANG QWEN3-1.7B VÀ SM/TM; CHƯA FREEZE**. Ngày: 12/12/2026.
+Phiên bản tài liệu: **1.4 — NEMOTRON-MINI-4B CHÍNH; RUNTIME FULL CAPABILITY, KHÔNG BM25; CHƯA FREEZE**. Ngày: 16/12/2026.
 Trạng thái: source of truth cho hướng xây model; chưa dataset/contract freeze. Không pretrain từ đầu. RoadToTrainModel.md chưa có trong repo; các dẫn chiếu lịch sử tới file đó không phải yêu cầu bổ sung có hiệu lực.
 Contract đích: [HARNESS.md](HARNESS.md) — `root-step/2.0`, `root-decision/2.0`, `router/2.0`, `capability/1.0`, `event/1.0`; skill lấy từ [SKILL.md](../SKILL.md) qua compile. Dataset đích: `root-sft/2.0`, bump major vì target confirmation đổi; chưa có schema implementation.
 
-**Cập nhật quyết định 12/12/2026 (thay thế các đoạn teacher-first/3–4B bên dưới):** SM khởi đầu là **Qwen/Qwen3-1.7B** local, non-thinking, revision `70d244cc86ccca08cf5af4e1e306ecf908b1ad5e`; TM là endpoint do user cấp sau, tách role scenario-author/user/label/agent và chạy hai nhánh SM/TM theo [DistillationAchirtechture.md](DistillationAchirtechture.md). Các mục PD2/PD7 còn mô tả teacher demonstration/3–4B là **lịch sử chuyển tiếp**, không phải quyết định hiện hành; khi implement phải theo tài liệu distillation mới và DA01–DA13. Không bỏ các cổng bảo vệ dữ liệu/safety cũ.
+**Cập nhật quyết định 16/12/2026 (thay thế các đoạn cũ về Qwen/teacher-first bên dưới):** model chính là **Nemotron-Mini-4B-Instruct** local, non-thinking, revision `791833e92ebddb0bc2c1007f6d2b6764f886a2ae`, adapter `v6-nemotron4b-qlora-002`; Qwen từng dùng đối chứng và đã bị xóa khỏi artifact chính thức. Runtime không dùng BM25/embedding xếp hạng tool: snapshot chứa toàn bộ capability public, root trực tiếp chọn tool, executor nạp khi call. TM/transport và các nhánh SM/TM vẫn theo [DistillationAchirtechture.md](DistillationAchirtechture.md). Các mục còn nhắc Qwen là lịch sử chuyển tiếp.
 
 ---
 
@@ -12,11 +12,11 @@ Contract đích: [HARNESS.md](HARNESS.md) — `root-step/2.0`, `root-decision/2.
 
 ### 1.1. Sản phẩm của lộ trình này
 
-Một **student Qwen3-1.7B** (Q4_K_M khi chạy) đóng vai **root decision model**: nhận `root-step/2.0`, phát `root-decision/2.0`. Đây là "model thinking" của hệ — nó không sinh câu trả lời thoại, chỉ **quyết định** bước tiếp theo và giao việc cho Harness. 3–4B chỉ là fallback nếu 1.7B không đạt cổng chất lượng sau khi đã loại lỗi dữ liệu/Harness.
+Một **student Nemotron-Mini-4B-Instruct** (adapter LoRA đã distill) đóng vai **root decision model**: nhận `root-step/2.0`, phát `root-decision/2.0`. Đây là "model thinking" của hệ — nó không sinh câu trả lời thoại, chỉ **quyết định** bước tiếp theo và giao việc cho Harness. Qwen cũ đã bị loại khỏi artifact chính thức và checkpoint đã xóa.
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Kích thước đích | Qwen3-1.7B (fallback 3–4B nếu slice "tool chưa thấy" fail) |
+| Kích thước đích | Nemotron-Mini-4B-Instruct + LoRA adapter v6-nemotron4b-qlora-002 |
 | Vai trò runtime | root model, được gọi bởi `harness.advance()` |
 | Output | đúng `root-decision/2.0`, không có chuỗi suy nghĩ |
 | Skill | **không** định nghĩa lại trong dataset — lấy projection compile từ [SKILL.md](../SKILL.md) |
@@ -29,7 +29,7 @@ Một **student Qwen3-1.7B** (Q4_K_M khi chạy) đóng vai **root decision mode
 |---|---|---|
 | Pretrain 0,5B / 10B token | ~46–75 ngày chạy 24/7 | vẫn kém 7B pretrained ở việc cần làm |
 | Pretrain 7B (Chinchilla) | ~25 năm | không khả thi |
-| **Distill + QLoRA Qwen3-1.7B** | **~2–6 giờ GPU + 1–2 tuần review** | **mục tiêu học contract; 4 s/step chỉ là ước lượng cần đo** |
+| **Distill + QLoRA Nemotron-Mini-4B-Instruct** | **~2–6 giờ GPU + 1–2 tuần review** | **mục tiêu học contract; 4 s/step chỉ là ước lượng cần đo** |
 
 Ba lý do distill thắng ngoài chi phí:
 
@@ -57,7 +57,7 @@ Nếu sau này cần trace để debug, dùng `recent_steps` + `snapshot_id` (Ha
 | Nhánh A (pretrained), nhánh B (SFT) | Gộp thành **PD0–PD9** trong tài liệu này |
 | Nhánh C (pretrain từ đầu) | **Bỏ** (D14) |
 | Ba file Python `model.py/config.py/train.py` | Giữ đúng 3 file trong từng package model/asr và model/root. Model sở hữu train/checkpoint/export; `distill/` hỗ trợ dữ liệu/điều phối và được gọi model code (ARCH §16.3, §16.8) |
-| Tỷ lệ split, corpus size, hyperparameter | Cụ thể hoá trong tài liệu này cho Qwen3-1.7B/8 GB |
+| Tỷ lệ split, corpus size, hyperparameter | Cụ thể hoá trong tài liệu này cho Nemotron-Mini-4B-Instruct/8 GB |
 
 ---
 
@@ -290,26 +290,26 @@ def to_training_record(sample, system_policy, serialize_prompt):
 
 ## 10. PD7 — QLoRA trên RTX 4060 8 GB (2 ngày)
 
-### 10.1. Cấu hình chính (Qwen3-1.7B baseline)
+### 10.1. Cấu hình chính (Nemotron-Mini-4B-Instruct baseline)
 
 | Tham số | Giá trị | Ghi chú |
 |---|---|---|
-| Base | Qwen3-1.7B ở revision đã pin; fallback 3–4B nếu 1.7B fail gate | pin revision + license |
+| Base | Nemotron-Mini-4B-Instruct revision 791833e92ebddb0bc2c1007f6d2b6764f886a2ae | pin revision + NVIDIA Open Model License |
 | Quantize base | NF4, double quant | ~2,5 GB |
 | LoRA `r` / `alpha` / `dropout` | 16 / 32 / 0.05 | |
-| Target modules | q,k,v,o,gate,up,down | |
+| Target modules | q_proj,k_proj,v_proj,o_proj,up_proj,down_proj (Nemotron không có gate_proj) | |
 | LR / schedule | 1e-4 / cosine, warmup 3% | |
 | Epochs | 1–2 | early stop theo dev `decision_correct` |
 | Batch / grad accum | 1 / 8 | effective 8 |
-| Seq len | 2.048 | đủ cho snapshot 1.500 + target 250 |
+| Seq len | 2.048 | profile đã probe; dùng chunked target loss để tránh logits vocab 256k OOM; tokenizer Nemotron dài nên cần filter/compact snapshot rõ ràng |
 | Precision | bf16 compute (Ada hỗ trợ) | |
 | Khác | gradient checkpointing, paged AdamW 8-bit | bắt buộc để vừa 8 GB |
-| VRAM kỳ vọng | 5,5–6,5 GB | nếu OOM: seq 1.536 hoặc r=8 |
+| VRAM kỳ vọng | ~7,6–7,9 GB dùng GPU + shared memory | đã đo peak allocated ~14.9 GB PyTorch memory metric với shared; cần thận trọng |
 | Thời gian | ~2–4 h cho 6.000 sample | đo thực tế, ghi manifest |
 
-### 10.2. Fallback 3–4B
+### 10.2. Fallback/model đối chứng đã hoàn tất
 
-Chỉ mở khi Qwen3-1.7B fail slice "tool chưa thấy" sau khi đã loại lỗi dữ liệu/Harness. Điều kiện: `seq 1.024`, `r=8`, có thể phải offload; thời gian/VRAM phải đo lại; nếu OOM quá 2 lần, dừng và quay lại 1.7B + tăng dữ liệu.
+Qwen từng là ứng viên đối chứng nhưng đã bị xóa khỏi artifact chính thức sau khi Sadowiz chốt Nemotron-Mini-4B làm model chính. Không còn Qwen checkpoint hoặc embedding model trong dự án.
 
 ### 10.3. Kiểm pipeline trước khi train thật
 
@@ -435,7 +435,7 @@ Mỗi run ghi: base ID/revision, tokenizer/template hash, contract version, **`m
 | Tình huống | Hành động |
 |---|---|
 | 1.7B pretrained đã đạt mọi cổng ở PD8 (chạy trước, không train) | Dùng luôn, distill là tối ưu hoá không cần thiết |
-| Lỗi nằm ở Harness/retrieval | Sửa Harness, không train model |
+| Lỗi nằm ở Harness/tool context | Sửa Harness/context builder, không train model |
 | Lỗi nằm ở ASR | Sửa ASR, không train root |
 | Acceptance trace < 30% | Contract/teacher có vấn đề, không phải thiếu dữ liệu |
 | Chưa có `release-criteria.md` | **Không được** bắt đầu PD7 |

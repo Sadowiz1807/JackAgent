@@ -189,6 +189,11 @@ def load_training_artifact(dataset_path, manifest_path, *, required_split='train
             raise ValueError('training artifact record identity mismatch')
         if entry.get('record_sha256') != digest_record(record):
             raise ValueError('training artifact record hash mismatch')
+    from contracts.split_integrity import bind_records, inventory_hash
+    inventory = manifest.get('split_inventory')
+    if not isinstance(inventory, list) or inventory_hash(inventory) != manifest.get('split_inventory_sha256'):
+        raise ValueError('missing or tampered split inventory; re-export legacy artifact')
+    bind_records(records, inventory)
     return records, manifest
 
 
@@ -231,6 +236,8 @@ def train(*, config_path, dataset_path, manifest_path, output_dir, run_id, syste
                 artifact.get('model_version'), artifact.get('registry_version')):
             raise ValueError('dev/train artifact model-registry mismatch')
         dev_validated = validate_training_records(dev_records, system_policy, required_split='dev')
+        from contracts.split_integrity import validate_inventory
+        validate_inventory(records + dev_records)
     training = config.training
     max_length = int(training.get('sequence_length', 0))
     if max_length <= 0:
@@ -266,7 +273,8 @@ def train(*, config_path, dataset_path, manifest_path, output_dir, run_id, syste
         'base_artifact_sha256': base_artifact_sha,
         'weights_hash_verified': base_artifact_sha is not None,
         'artifact_manifest_sha256': sha256_file(manifest_path),
-        'model_version': artifact['model_version'],
+        'model_version': f"{Path(config.local_path).name}@{config.revision}",
+        'dataset_model_version': artifact['model_version'],
         'registry_version': artifact['registry_version'],
         'dataset_path': str(dataset_path),
         'dataset_sha256': dataset_sha,
@@ -340,22 +348,57 @@ def train(*, config_path, dataset_path, manifest_path, output_dir, run_id, syste
         'dataloader_pin_memory': False,
     }
     if dev_encoded:
+        eval_every = max(1, int(training.get('eval_steps', training.get('save_steps', 50))))
         training_kwargs.update({
+            'per_device_eval_batch_size': 1,
             'eval_strategy': 'steps',
-            'eval_steps': 1,
-            'save_steps': 1,
+            'eval_steps': eval_every,
+            'save_steps': eval_every,
             'load_best_model_at_end': True,
             'metric_for_best_model': 'eval_loss',
             'greater_is_better': False,
         })
     arguments = TrainingArguments(**training_kwargs)
-    trainer = Trainer(
+    callbacks = []
+    loss_stop = training.get('early_stop_train_loss')
+    if loss_stop is not None:
+        loss_stop = float(loss_stop)
+        if loss_stop <= 0:
+            raise ValueError('early_stop_train_loss must be positive')
+        from transformers import TrainerCallback
+
+        class StopOnTrainLoss(TrainerCallback):
+            def on_log(self, args, state, control, logs=None, **kwargs):
+                if logs and logs.get('loss') is not None and logs['loss'] <= loss_stop:
+                    control.should_training_stop = True
+
+        callbacks.append(StopOnTrainLoss())
+    trainer_cls = Trainer
+    if bool(training.get('chunked_target_loss', False)):
+        import torch.nn.functional as torch_functional
+
+        class TargetLogitsTrainer(Trainer):
+            def compute_loss(self, model, inputs, return_outputs=False, **kwargs):
+                labels = inputs['labels']
+                target_lengths = labels.ne(-100).sum(dim=-1)
+                keep = int(target_lengths.max().item()) + 1
+                keep = min(keep, labels.shape[1])
+                shifted = torch_functional.pad(labels, (0, 1), value=-100)[..., 1:]
+                shift_labels = shifted[..., -keep:].contiguous()
+                outputs = model(**inputs, logits_to_keep=keep, shift_labels=shift_labels)
+                loss = outputs.loss
+                return (loss, outputs) if return_outputs else loss
+
+        trainer_cls = TargetLogitsTrainer
+
+    trainer = trainer_cls(
         model=model,
         args=arguments,
         train_dataset=DecisionDataset(encoded),
         eval_dataset=DecisionDataset(dev_encoded) if dev_encoded else None,
         data_collator=lambda batch: collate_batch(batch, tokenizer.pad_token_id),
         processing_class=tokenizer,
+        callbacks=callbacks,
     )
     trainer.train(resume_from_checkpoint=resume)
     adapter_dir = output / 'adapter'
