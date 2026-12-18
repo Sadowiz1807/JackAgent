@@ -54,7 +54,7 @@ def _release(pointer) -> None:
         pass
 
 
-def _set_windows(level_pct: int) -> int:
+def _windows_volume(level_pct: int | None = None) -> int:
     ole32 = ctypes.OleDLL("ole32")
     ole32.CoInitializeEx(None, 2)
     enumerator = c_void_p()
@@ -75,9 +75,10 @@ def _set_windows(level_pct: int) -> int:
         if hr != 0:
             raise OSError(f"Activate endpoint volume failed: 0x{hr & 0xFFFFFFFF:08x}")
         try:
-            hr = _method(endpoint, 7, HRESULT, c_float, c_void_p)(endpoint, level_pct / 100.0, None)
-            if hr != 0:
-                raise OSError(f"SetMasterVolumeLevelScalar failed: 0x{hr & 0xFFFFFFFF:08x}")
+            if level_pct is not None:
+                hr = _method(endpoint, 7, HRESULT, c_float, c_void_p)(endpoint, level_pct / 100.0, None)
+                if hr != 0:
+                    raise OSError(f"SetMasterVolumeLevelScalar failed: 0x{hr & 0xFFFFFFFF:08x}")
             current = c_float()
             hr = _method(endpoint, 9, HRESULT, POINTER(c_float))(endpoint, byref(current))
             if hr != 0:
@@ -88,6 +89,12 @@ def _set_windows(level_pct: int) -> int:
     finally:
         _release(device)
         _release(enumerator)
+
+def _set_windows(level_pct: int) -> int:
+    return _windows_volume(level_pct)
+
+def _get_windows() -> int:
+    return _windows_volume(None)
 
 
 def run(arguments, context):
@@ -130,8 +137,10 @@ def reconcile(arguments, context):
             return {"status": "unknown"}
         state = json.loads(path.read_text(encoding="utf-8"))
         return {"status": "succeeded", "level_pct": state["level_pct"]}
+    if os.name != "nt":
+        return {"status": "unknown"}
     try:
-        readback = _set_windows(int(arguments.get("level_pct", 0)))
+        readback = _get_windows()
     except Exception:
         return {"status": "unknown"}
     return {"status": "succeeded", "level_pct": readback}

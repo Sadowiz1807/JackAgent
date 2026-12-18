@@ -130,7 +130,7 @@ Chỉ số luôn tính trên câu gốc, không tính lại sau edit trước. r
 6. User kiểm mức tự nhiên/độ khó; form được duyệt không tự ACCEPTED sample.
 7. Khi mở rộng, dùng thêm lỗi quan sát được từ ASR thật và có tập đánh giá audio riêng; không điều chỉnh tập held-out theo kết quả model.
 
-Script kiểm form hiện tại: `.pi/generate_asr_requests_v2.py`; đây là công cụ tạo mẫu, không phải pipeline production.
+Script `.pi/generate_asr_requests_v2.py` là tham chiếu lịch sử đã được dọn khỏi artifact chính thức; không dùng như lệnh chạy hiện hành. Bộ CSV 50 câu là ví dụ form, không giả định file còn tồn tại sau cleanup.
 
 ## 7. Ranh giới chống rò rỉ và hành vi mong muốn
 
@@ -288,7 +288,7 @@ Bộ qwen_response_candidates_20k.csv từng sinh bằng inventory tối thiểu
 Checklist trước export/train:
 - [ ] Response JSON nguyên bản và khớp snapshot/version.
 - [ ] Không lấy thông tin từ câu sạch/đáp án ẩn hoặc nhánh khác.
-- [ ] Retrieval không cần user biết tool và không dùng target làm query/selection oracle.
+- [ ] Full public catalog không dùng expected tool/target làm điều kiện chọn hoặc bổ sung capability.
 - [ ] Arguments/evidence có nguồn; thiếu tool/phạm vi được xử lý đúng loại.
 - [ ] Scenario/episode/oracle evidence có thể audit; thiếu thì quarantine.
 - [ ] Approval của user gắn đúng sample version, không chỉ approval form.

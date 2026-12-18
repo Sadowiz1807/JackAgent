@@ -4,7 +4,7 @@ Phiên bản: 1.5 — A–G đã duyệt; đã có implementation nền Harness/
 
 Tên file chuẩn của bộ tài liệu này là `ARCHITETURE.md`, giữ theo tên được yêu cầu.
 
-**Bộ source of truth gồm 6 tài liệu, không lặp nội dung của nhau:**
+**Bộ source of truth kỹ thuật gồm 6 tài liệu, không lặp nội dung của nhau.** Bổ sung theo quyết định user: [frontend.md](frontend.md) sở hữu yêu cầu audio/UI pygame; [product.md](product.md) tổng hợp roadmap và trạng thái. Hai tài liệu này không tự đổi contract, quyền hoặc gate dữ liệu của sáu tài liệu kỹ thuật.
 
 | Tài liệu | Sở hữu | Thắng khi xung đột về |
 |---|---|---|
@@ -57,9 +57,9 @@ D01 và D05 áp dụng ở hai tầng khác nhau: việc tiếp nhận, gắn tu
 
 **Đã chốt** (chi tiết ở `HARNESS.md`, `SKILL.md`, `RoadToDistillation.md`): hardware đích là RTX 4060 Laptop 8 GB + 32 GB RAM (D10); không pretrain từ đầu, dùng pretrained rồi distill (D14/D15); Harness được tự commit COMPLETED khi đủ evidence (D11); skill gốc thuộc MVP (D12); user là người review dữ liệu (D13); resource manifest là `resource.json`.
 
-**Chưa chốt**: checkpoint model cụ thể, TTS engine, ASR checkpoint, tool ngoài 11 skill bắt buộc, và chỉ tiêu latency/accuracy sản phẩm (tiêu chí sơ bộ trước P2-lite, hiệu chỉnh trên pilot/dev và đóng băng trước PD7/release eval). Kiến trúc dùng adapter để không phụ thuộc các lựa chọn này.
+**Đã có lựa chọn triển khai:** root Nemotron-Mini-4B-Instruct + adapter `v6-nemotron4b-qlora-002`; ASR local `Systran/faster-whisper-small` đang chạy CPU int8. Đây chưa phải chứng nhận chất lượng production. **Chưa chốt:** TTS engine, backend capture audio và chỉ tiêu latency/accuracy sản phẩm; hiệu chỉnh trên pilot/dev và đóng băng trước release eval. Frontend theo [frontend.md](frontend.md): pygame tối giản, push-to-talk, text phản hồi và đổi màu theo trạng thái; không lấy text-input UI làm MVP mặc định.
 
-Mặc định kỹ thuật của baseline: một local user; ưu tiên adapter hệ điều hành Windows cho MVP; push-to-talk và text UI để thử nghiệm trước; wake-word là chế độ bổ sung; chỉ một root inference đang chạy tại một thời điểm, executors có concurrency riêng. Đây là mặc định thiết kế, không phải giới hạn model lâu dài.
+Mặc định kỹ thuật của baseline: một local user; ưu tiên adapter hệ điều hành Windows cho MVP; UI pygame với push-to-talk và hiển thị phản hồi text; text input vẫn dùng được ở test/CLI nhưng không phải UI MVP đã chọn; wake-word là chế độ bổ sung; chỉ một root inference đang chạy tại một thời điểm, executors có concurrency riêng. Đây là mặc định thiết kế, không phải giới hạn model lâu dài.
 
 ## 2. Khái niệm và ranh giới dữ liệu
 
@@ -788,7 +788,7 @@ smodel/                          ← project root (working directory)
 │  ├─ policy.toml
 │  └─ audio.toml
 │
-├─ data/                         ← SINH RA, không commit (trừ datasets có manifest)
+├─ data/                         ← SINH RA, không commit; manifest muốn track cần ngoại lệ Git rõ ràng
 │  ├─ cache/web/                 ← cache nội dung web (SKILL.md §10.5 R2)
 │  ├─ journal/                   ← event journal
 │  ├─ snapshots/                 ← snapshot bất biến (evidence refs)
@@ -841,7 +841,8 @@ resources/  → contracts
 runtime/    → contracts
 evaluation/ → runtime, contracts
 distill/    → model/root/train.py, evaluation (public API), contracts
-             ← không import runtime nội bộ; không có vòng train thứ hai
+             → public API Harness qua adapter sandbox cách ly (PT3)
+             ← không import runtime nội bộ tùy ý; không có vòng train thứ hai
 tools/      → tất cả
 ```
 
@@ -860,7 +861,8 @@ tools/      → tất cả
 | `ARCHITETURE.md`, `HARNESS.md`, `RoadToDistillation.md`, `DistillationAchirtechture.md`, `DataTemplate.md` | `docs/` | Tài liệu thiết kế nguồn chuẩn |
 | `SKILL.md` | **project root** | Agent đọc đầu tiên; là entry point cho mọi agent |
 | `skills/<id>/SKILL.md` | theo skill | Nguồn chuẩn của skill |
-| Review, kế hoạch, decision log | Ngoài `docs/`, chỉ tạo khi user yêu cầu | Không thay thế nguồn chuẩn |
+| `frontend.md`, `product.md` | `docs/` | Ngoại lệ được user yêu cầu rõ: đặc tả frontend và roadmap sản phẩm; không thay contract kỹ thuật |
+| Review, kế hoạch, decision log khác | Ngoài `docs/`, chỉ tạo khi user yêu cầu | Không thay thế nguồn chuẩn |
 
 ### 16.7. Ranh giới trách nhiệm
 
@@ -872,7 +874,7 @@ Tên file là phân rã đề xuất; **ranh giới trách nhiệm là yêu cầ
 |---|---|
 | **DL1** | `distill/` là thư mục hỗ trợ của dự án; không yêu cầu standalone hoặc môi trường/dependency riêng. |
 | **DL2** | Đường dẫn project đọc từ `PROJECT_ROOT` (env) hoặc `--project`; **cấm** hardcode đường dẫn máy. |
-| **DL3** | Được import/gọi `model/root/train.py`, `evaluation/` (public API) và `contracts/`; cấm import `runtime/` nội bộ. Runtime không import training. |
+| **DL3** | Được import/gọi `model/root/train.py`, public API `evaluation/`, `contracts/` và public API Harness qua adapter sandbox cách ly theo PT3; cấm truy cập runtime nội bộ/DB production tùy ý. Runtime không import training. |
 | **DL4** | Distill ghi dataset/audit dữ liệu trong `data/datasets/`; gọi API model để model ghi `model/checkpoints/<run_id>/`, `model/manifests/<run_id>.json`, `model/exports/<run_id>/`. Không ghi vào source `runtime/`, `skills/`, `resources/`, `contracts/`. |
 | **DL5** | Layout checkpoint: `model/checkpoints/<run_id>/{weights.*, adapter/, optimizer.pt, tokenizer/, template.jinja, manifest.json}`. |
 | **DL6** | **Không commit** `model/checkpoints/*` và `model/exports/*`; **commit** `model/manifests/<run_id>.json` (nhỏ, cần cho tái lập). |
@@ -883,11 +885,11 @@ Tên file là phân rã đề xuất; **ranh giới trách nhiệm là yêu cầ
 ```text
 OFFLINE TRAINING
 scenario/data → TM + simulator/evaluator → user review → dataset
-             → train Qwen → evaluate → export model artifact
+             → train Nemotron → evaluate → export model artifact
                                        |
                                        v
 AGENT PRODUCTION
-voice/text → ASR/router → task context → Qwen-after-distill predictor
+voice/text → ASR/router → task context → Nemotron-after-distill predictor
                   ^                          |
                   |                      root-decision/2.0
                   |                          v
@@ -897,8 +899,8 @@ voice/text → ASR/router → task context → Qwen-after-distill predictor
 | Luật | Nội dung |
 |---|---|
 | **PT1** | Production có agent Harness + predictor adapter + model artifact; không cần TM endpoint, dataset, trainer hoặc review UI. |
-| **PT2** | Production **không import** `distill/`, trainer, simulator training hay branch controller. `distill/` chỉ gọi public API của `model/root/train.py`, `evaluation/` và `contracts/`. |
-| **PT3** | Training có thể tái sử dụng contract/serializer/validator qua adapter một chiều; không nhét event loop/scheduler/task store production vào training. Test xanh của Harness không chứng nhận chất lượng oracle. |
+| **PT2** | Production **không import** `distill/`, trainer, simulator training hay branch controller. Training gọi public API model/evaluation/contracts và Harness sandbox theo PT3; không inject training vào production. |
+| **PT3** | Training được tái sử dụng public API Harness qua adapter sandbox cách ly (ví dụ `distill/harness_runner.py`): project copy/registry fake, DB/journal riêng, không truy cập DB production hoặc executor OS thật. Private scenario/oracle/TM ở ngoài event loop và public snapshot. Không import runtime nội bộ tùy ý; runtime không import training. Test xanh của Harness không chứng nhận oracle. |
 | **PT4** | Artifact bàn giao gồm weights/adapter + tokenizer/template + generation config + contract version + `model_version`/`registry_version` + hash; production chỉ nạp artifact đã kiểm chứng. |
 | **PT5** | Composition root (`tools/`) inject predictor vào Harness; `runtime/` không import `model/` hoặc `distill/` (giữ §16.4). |
 
@@ -926,7 +928,7 @@ Các invariant sau phải pass tất cả ca kiểm thử tương ứng trước
 1. Triển khai schema/fixture/test theo các phiên bản đã chốt tại HARNESS §3.4/§23 trước freeze; sau đó Task Store + explicit router + fake tools + test isolation. Cây thư mục là thiết kế dự kiến, không phải danh sách artifact đã tồn tại.
 2. **P1a–P1e** (xem [HARNESS.md](HARNESS.md) §20.2) với fake root: eventlog/commit/router → snapshot/validate/resolve → scheduler/locks/outbox → recovery/cancel → permissions/skills/memory/responses/auto-complete.
 3. **Skill + resource**: compile_skills.py, resources.index.json, skills/_template và skill mẫu; agent tạo `draft`, user/CI nâng `validated` sau sandbox. skill_created chỉ draft thông tin; agent tự tạo skill hoãn sang phiên bản sau.
-4. **P2-lite**: ghi release criteria sơ bộ trước benchmark; 100 scenario × 3 model trên pilot/dev để hiệu chỉnh, đóng băng trước PD7/release eval. Không điều chỉnh bằng held-out test.
+4. **Đánh giá model hiện tại:** benchmark Nemotron trên pilot/dev với full public catalog; không bắt buộc tải lại ba model đối chứng đã bị loại. Ghi release criteria sơ bộ và đóng băng trước release eval; không hiệu chỉnh bằng held-out test.
 5. **PD0–PD9** (xem [RoadToDistillation.md](RoadToDistillation.md)): distill student, closed-loop eval, export, rollout.
 6. ASR/audio frontend, TTS và thử nghiệm real-time; tool MVP thật + regression suite.
 

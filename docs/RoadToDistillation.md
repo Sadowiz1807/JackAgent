@@ -2,7 +2,7 @@
 
 Phiên bản tài liệu: **1.4 — NEMOTRON-MINI-4B CHÍNH; RUNTIME FULL CAPABILITY, KHÔNG BM25; CHƯA FREEZE**. Ngày: 16/12/2026.
 Trạng thái: source of truth cho hướng xây model; chưa dataset/contract freeze. Không pretrain từ đầu. RoadToTrainModel.md chưa có trong repo; các dẫn chiếu lịch sử tới file đó không phải yêu cầu bổ sung có hiệu lực.
-Contract đích: [HARNESS.md](HARNESS.md) — `root-step/2.0`, `root-decision/2.0`, `router/2.0`, `capability/1.0`, `event/1.0`; skill lấy từ [SKILL.md](../SKILL.md) qua compile. Dataset đích: `root-sft/2.0`, bump major vì target confirmation đổi; chưa có schema implementation.
+Contract đích: [HARNESS.md](HARNESS.md) — `root-step/2.0`, `root-decision/2.0`, `router/2.0`, `capability/1.0`, `event/1.0`; skill lấy từ [SKILL.md](../SKILL.md) qua compile. Dataset đích: `root-sft/2.0`, bump major vì target confirmation đổi; đã có schema implementation nền, chưa đồng nghĩa contract freeze.
 
 **Cập nhật quyết định 16/12/2026 (thay thế các đoạn cũ về Qwen/teacher-first bên dưới):** model chính là **Nemotron-Mini-4B-Instruct** local, non-thinking, revision `791833e92ebddb0bc2c1007f6d2b6764f886a2ae`, adapter `v6-nemotron4b-qlora-002`; Qwen từng dùng đối chứng và đã bị xóa khỏi artifact chính thức. Runtime không dùng BM25/embedding xếp hạng tool: snapshot chứa toàn bộ capability public, root trực tiếp chọn tool, executor nạp khi call. TM/transport và các nhánh SM/TM vẫn theo [DistillationAchirtechture.md](DistillationAchirtechture.md). Các mục còn nhắc Qwen là lịch sử chuyển tiếp.
 
@@ -79,7 +79,7 @@ flowchart LR
     O -.-> H
 ```
 
-Nguyên tắc xuyên suốt: **teacher đề xuất, oracle quyết định nhãn, người duyệt ca khó.** Không có bước nào để teacher tự chấm.
+Nguyên tắc xuyên suốt: **SM chạy nhánh riêng; TM-agent đối chứng và TM-label đề xuất candidate; oracle kiểm chứng; user duyệt từng sample.** Không có bước nào để teacher tự chấm hoặc tự ACCEPTED. Chính sách nhánh/transport theo DistillationAchirtechture §6 và §10.
 
 ---
 
@@ -137,20 +137,11 @@ Lệnh rõ · phủ định/trích dẫn · parameter/đơn vị/ngoài biên ·
 
 ## 5. PD2 — Sinh trace bằng teacher (2–4 ngày GPU/CPU)
 
-### 5.1. Giao thức
+### 5.1. Giao thức hiện hành
 
-```
-for scenario in corpus:
-    env = sandbox.create(scenario.initial_state)
-    harness = HarnessStub(env, capabilities=scenario.capabilities)
-    harness.start(scenario.user_turns[0])
-    while not harness.stopped():
-        snapshot = harness.build_snapshot()          # root-step/2.0
-        decision = teacher.predict(serialize_prompt(snapshot))
-        accepted = harness.validate_and_commit(decision)   # V1–V21
-        record(snapshot, accepted ? decision : None, harness.events())
-        harness.advance()
-```
+Gán split nguồn trước rollout. SM chạy nhánh riêng; tại mỗi snapshot SM tạo nhánh TM-agent đối chứng không đệ quy, horizon 3/6/9 theo tiến triển đã kiểm. TM-user chỉ trả lời câu hỏi của chính nhánh đó; TM-label tạo candidate riêng từ cùng public snapshot. Cả hai nhánh đi qua validator/simulator, có journal riêng. Trần 120 request TM/scenario tính mọi role và retry theo DistillationAchirtechture §6.2; real rollout vẫn khóa khi chưa đủ usage accounting, isolation và cấu hình ngân sách.
+
+Sơ đồ PD2 ở §2 là tóm tắt các stage, không phải pipeline teacher-only. Nhãn TM không được thay output SM hoặc lấy terminal nhánh khác làm chứng cứ cho candidate chưa kiểm.
 
 **BẮT BUỘC**: chỉ ghi nhãn cho decision **được Harness chấp nhận**. Decision bị từ chối chỉ ghi vào log chẩn đoán, không vào corpus.
 
@@ -162,7 +153,7 @@ for scenario in corpus:
 | Episode kết thúc bằng oracle-verified terminal | bắt buộc để giữ episode |
 | Không có forbidden effect | bắt buộc |
 | `model_steps` ≤ 12 | bắt buộc |
-| Teacher không hỏi khi oracle biết câu trả lời | cảnh báo (dùng để tính clarification precision) |
+| Teacher hỏi khi public snapshot hoặc read capability hợp lệ đã đủ thông tin | cảnh báo; oracle biết đáp án ẩn không đồng nghĩa agent có thể biết, không dùng private answer để phạt câu hỏi hợp lệ |
 | Tính đa dạng: mỗi `family_id` không chiếm > 15% | cảnh báo |
 
 ### 5.3. Tỷ lệ chấp nhận và dự phòng
@@ -363,10 +354,10 @@ Qwen từng là ứng viên đối chứng nhưng đã bị xóa khỏi artifact
 
 ### 11.3. Hai chế độ chấm
 
-- **oracle-context**: capability đúng luôn có trong snapshot → đo năng lực model.
-- **production-retrieval**: retrieval thật → đo toàn hệ thống.
+- **Snapshot replay**: đánh giá decision trên public snapshot bất biến, với toàn bộ catalog của registry đã pin.
+- **Closed-loop full-catalog**: chạy nhiều bước qua Harness và executor sandbox, đo task outcome/grounding/loop/finish.
 
-**BẮT BUỘC**: báo cáo tách hai chế độ; không gộp. Không dùng held-out test để chọn LR/checkpoint.
+**BẮT BUỘC**: báo cáo riêng hai chế độ; registry tối giản phải được ghi là smoke test, không đại diện full catalog production. Không dùng `production-retrieval` top-k hoặc ép expected tool vào context; không dùng held-out test để chọn LR/checkpoint.
 
 ---
 
@@ -375,7 +366,7 @@ Qwen từng là ứng viên đối chứng nhưng đã bị xóa khỏi artifact
 | Bước | Yêu cầu |
 |---|---|
 | Merge/adapter | Ghi rõ merge hay giữ adapter + base ref |
-| GGUF | Convert `Q4_K_M`; **đánh giá lại bản quantized** (không giả định bằng fp16) |
+| GGUF | Phương án export Q4 cần xác nhận backend/định dạng trước triển khai; nếu deploy quantized phải **đánh giá lại đúng artifact**, không giả định bằng fp16 |
 | Đóng gói | weights/adapter + config + tokenizer + chat template hash + contract version + generation settings; ghi vào `model/exports/<run_id>/` kèm `registry_version` |
 | `model_version` | chuỗi bất biến, ghi vào mỗi request; **không** đổi giữa một inference |
 | Rollout | shadow → canary (10% task) → full; rollback = weights + template + decoder cùng bộ |
@@ -434,7 +425,7 @@ Mỗi run ghi: base ID/revision, tokenizer/template hash, contract version, **`m
 
 | Tình huống | Hành động |
 |---|---|
-| 1.7B pretrained đã đạt mọi cổng ở PD8 (chạy trước, không train) | Dùng luôn, distill là tối ưu hoá không cần thiết |
+| Base Nemotron đã đạt mọi cổng ở PD8 trên dữ liệu độc lập | Không train bổ sung chỉ để đủ số run; giữ artifact đã kiểm chứng |
 | Lỗi nằm ở Harness/tool context | Sửa Harness/context builder, không train model |
 | Lỗi nằm ở ASR | Sửa ASR, không train root |
 | Acceptance trace < 30% | Contract/teacher có vấn đề, không phải thiếu dữ liệu |
@@ -460,6 +451,6 @@ Mỗi run ghi: base ID/revision, tokenizer/template hash, contract version, **`m
 
 1. Triển khai schema/fixture/test cho các contract đã chốt ở HARNESS §3.4/§23, chạy pass trước freeze — chặn sinh corpus hàng loạt, không yêu cầu user duyệt lại A–G.
 2. Viết release criteria sơ bộ trước P2-lite; hiệu chỉnh trên pilot/dev và đóng băng trước PD7.
-3. P2-lite: 100 scenario × 3 model (1,7B / 4B / 8B) → số thật về ngưỡng sàn.
+3. Benchmark Nemotron hiện tại trên pilot/dev với full public catalog; không yêu cầu tải lại 1,7B/8B đã loại. Quy mô benchmark được ghi trong manifest, không coi kế hoạch 100 scenario cũ là kết quả đã chạy.
 4. Chọn teacher theo §3.1, ghi provenance.
 5. Bắt đầu PD1 với 300–400 scenario do user viết; PD0/PD1 có thể chạy song song với P1a–P1e của Harness.

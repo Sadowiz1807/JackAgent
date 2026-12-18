@@ -1,4 +1,4 @@
-"""Local Qwen inference only; no executor, network, task store or training loop."""
+"""Local Nemotron inference only; no executor, network, task store or training loop."""
 import json
 from pathlib import Path
 

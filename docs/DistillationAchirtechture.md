@@ -1,6 +1,6 @@
 # DistillationAchirtechture.md — Kiến trúc hạ tầng distillation
 
-Phiên bản tài liệu: **0.5 — hybrid local read-only + simulator; training offline, chưa triển khai/kiểm chứng**. Ngày: 12/12/2026.
+Phiên bản tài liệu: **0.6 — hybrid local read-only + simulator; training offline, chưa triển khai/kiểm chứng**. Ngày: 18/12/2026 (bổ sung trạng thái triển khai và các phần còn thiếu; giữ nguyên contract đã chốt).
 Tên file giữ đúng yêu cầu của Sadowiz. Đây là tài liệu thiết kế hạ tầng, không phải báo cáo review.
 
 ## 1. Phạm vi và quan hệ nguồn chuẩn
@@ -17,14 +17,14 @@ Tài liệu cụ thể hóa hạ tầng sinh dữ liệu, sandbox, review, datas
 
 **Trạng thái model:** Nemotron-Mini-4B-Instruct + adapter v6-nemotron4b-qlora-002 là model chính; Qwen đã bị loại khỏi artifact chính thức. Runtime dùng toàn bộ capability public trong snapshot, không BM25/embedding top-k; executor nạp khi call. Các quyết định SM/TM trước vẫn giữ. RoadToDistillation đã đồng bộ model chính; không dùng tài liệu này để tự cấp quyền sửa contract hành vi agent.
 
-**Mức hoàn thiện:** các lựa chọn đã xác nhận được đặc tả thành yêu cầu thiết kế. Endpoint/model ID TM chưa được cung cấp. Hướng kiểm soát nhánh đã được duyệt (§6.3); lịch fork/horizon/call cap và tie-break đã chốt ở §6.2. Trọng số/chuẩn hóa, trần token/chi phí và endpoint identity là cấu hình bắt buộc trước run thật, không gán mặc định. Một số chi tiết kỹ thuật bên dưới là phương án triển khai để review, không phải schema executable đã được kiểm thử.
+**Mức hoàn thiện:** các lựa chọn đã xác nhận được đặc tả thành yêu cầu thiết kế. Base URL/model ID TM được user cung cấp ở §10 nhưng chưa xác minh giao thức/usage/pricing. Hướng kiểm soát nhánh đã được duyệt (§6.3); lịch fork/horizon/call cap và tie-break đã chốt ở §6.2. Trọng số/chuẩn hóa, trần token/chi phí và endpoint identity là cấu hình bắt buộc trước run thật, không gán mặc định. Một số chi tiết kỹ thuật bên dưới là phương án triển khai để review, không phải schema executable đã được kiểm thử.
 
 ## 2. Quyết định đã chốt
 
 | ID | Quyết định |
 |---|---|
 | DA01 | SM (student model) chính thức: Nemotron-Mini-4B-Instruct + adapter v6-nemotron4b-qlora-002, chạy local, non-thinking; pretrained rồi distill, không pretrain |
-| DA02 | TM (teacher model) qua endpoint user cung cấp sau; chưa chốt provider/model ID; không giả định “GPT sol” là tên API hợp lệ |
+| DA02 | TM dùng endpoint API trực tiếp do user cung cấp: base URL lấy từ `TEACHER_BASE_URL`, model ID cấu hình nguyên văn `ds/deepseek-flash(high)`. Chưa handshake; không tự tách `(high)` thành reasoning parameter. Key chỉ đọc từ `TEACHER_API_KEY`, không lưu trong tài liệu/source/manifest. |
 | DA03 | Sinh dữ liệu theo episode nhiều bước trong sandbox, không chỉ snapshot một bước |
 | DA04 | SM chủ động đề xuất decision; thiếu thông tin phải hỏi lại; TM đóng vai user để trả lời |
 | DA05 | TM có lượt riêng tạo decision chuẩn/sửa cho SM trên cùng snapshot công khai |
@@ -103,7 +103,7 @@ Harness kiểm contract, grounding, permission, revision, evidence và budget ta
 
 ### 4.6. Training runner/simulator và validator dùng chung
 
-Training chạy bằng runner/simulator riêng (`evaluation/`, `distill/`), không nhúng pipeline training vào event loop production. Hai bên có thể dùng chung contract/schema/serializer và một adapter validator runtime nếu adapter đó được version hóa; đây là dependency **một chiều** training → contract/validator, không phải production import trainer.
+Training chạy bằng runner/simulator riêng hoặc tái sử dụng public API Harness qua adapter sandbox cách ly (ARCH PT3), không nhúng pipeline training vào event loop production. Adapter dùng project copy/fake registry và DB/journal riêng; không truy cập DB production hoặc executor OS thật. Private scenario/oracle/TM nằm ngoài public snapshot và runtime event loop. Dependency chỉ một chiều training → public API Harness/contract, không production → trainer.
 
 - Production không có TM endpoint, scenario private, oracle, dataset, review UI hoặc branch controller.
 - Training có thể dùng fake executor/state riêng; test xanh của Harness chỉ chứng minh đường runtime đã test, **không chứng nhận oracle** hay chất lượng nhãn.
@@ -148,6 +148,8 @@ Private/public là ranh giới bắt buộc của context builder, không chỉ 
 
 ### 5.3. Mở rộng miền tác vụ
 
+> **Trạng thái triển khai:** chưa đầy đủ. Mới có fixture/simulator phục vụ pilot và V6; chưa có task pack inventory đầy đủ, oracle tổng quát hay coverage cho toàn bộ nhóm scenario.
+
 Mỗi task pack cần capability schemas, fake executors, deterministic state model, oracle checks, positive/negative scenarios và fixture versions. Registry dùng capability/resource/skill binding theo nguồn chuẩn; khai báo pack không cấp quyền thực thi OS.
 
 Thiếu executor/oracle ⇒ unsupported/quarantine, không gọi tool thật để lấp chỗ trống. Các pack ban đầu cụ thể sẽ theo yêu cầu user; không coi 50 câu CSV là danh mục bắt buộc. skill_created không thuộc runtime pilot.
@@ -170,6 +172,8 @@ Hướng A dùng `distill/harness_runner.py`: copy project vào `data/sandbox/<r
 - Tất cả nhánh, paraphrase và sample con của cùng nguồn liên quan phải cùng split group.
 
 ### 6.2. Chính sách nhánh pilot đã được user chốt
+
+> **Trạng thái triển khai:** contract đã chốt nhưng real rollout chưa triển khai/chưa được bật. `distill/config.py` vẫn khóa real rollout vì thiếu usage/token/cost accounting và workspace role-isolated; trọng số/chuẩn hóa và trần token/chi phí chưa được cấu hình, duyệt.
 
 - Tại **mọi snapshot SM dùng để ra decision**, tạo nhánh TM đối chứng từ cùng public snapshot và checkpoint simulator. Snapshot/branch IDs bền vững; resume không tạo trùng nhánh cho cùng điểm fork.
 - Nhánh TM không fork đệ quy. SM tiếp tục theo hành vi riêng, không nhận nhãn hoặc state của TM.
@@ -232,6 +236,8 @@ Lịch fork, horizon 3/9 và trần 120 request/scenario đã chốt ở §6.2. 
 
 ### 6.4. Thu trải nghiệm local read-only và train offline
 
+> **Trạng thái triển khai:** chưa có phần triển khai thật cho local read-only profile, redaction/consent, path scope/symlink guard, frozen observation corpus cho hai nhánh hoặc consent gửi dữ liệu ra TM. Hiện mới có quy tắc thiết kế và sandbox/mock offline.
+
 **Hai giai đoạn tách biệt:** rollout với SM đã pin version → lưu trajectory/correction → oracle + user review từng sample → train offline → eval/export checkpoint → chọn version cho đợt rollout sau. Không cập nhật trọng số giữa episode hoặc để model vừa học vừa tự tác động máy.
 
 **Registry training riêng, fail-closed:** chỉ đưa capability đọc đã audit vào snapshot và kiểm allowlist trước dispatch. effect=read trong manifest không đủ: executor phải thực sự không sửa trạng thái user. Không dùng registry production nguyên trạng. Cấm proc.run/PowerShell/test runner, mở app/file/browser, kill process, đổi âm lượng/settings và ghi clipboard thật; “không xóa” không đồng nghĩa read-only. Tác vụ ghi chỉ chuyển sang simulator khi scenario đã định nghĩa, provenance phải ghi rõ simulated; không âm thầm giả observation là thật.
@@ -250,6 +256,8 @@ Lịch fork, horizon 3/9 và trần 120 request/scenario đã chốt ở §6.2. 
 
 ## 7. Oracle và chính sách chấp nhận
 
+> **Trạng thái triển khai:** chưa có oracle tổng quát. `distill/oracle.py` mới là interface/fixture cho một số ca đọc state; chưa tính được vector tiến triển/verdict đầy đủ cho mọi task pack.
+
 Các lớp kiểm:
 1. Schema/reference/version: input và output hợp lệ; không nhận future/hidden fields.
 2. Grounding: msg_span từ raw text, obs/fact từ snapshot, default từ schema.
@@ -263,6 +271,8 @@ Verdict phải phân biệt pass/fail/inconclusive và có bằng chứng kiểm
 **Điểm chuyển tiếp cần giữ rõ:** roadmap hiện chỉ giữ episode oracle-verified terminal. Nhãn sửa từ snapshot lỗi của SM không tự được đưa vào train nếu chưa có cách kiểm chứng được duyệt cho nhánh tương ứng. Khi nhánh hết horizon/budget chưa terminal, lưu candidate/quarantine, không âm thầm nới điều kiện episode. Không đổi điều kiện này chỉ để tăng số sample.
 
 ## 8. Review bằng JSONL và audit
+
+> **Trạng thái triển khai:** đã có export/import JSONL, audit store và test chống trùng; còn thiếu UI/tooling review từng sample hoàn chỉnh, revision-aware reaccept cho record bị rejection và workflow persist transaction/idempotency đầy đủ cho mọi đường import.
 
 ### 8.1. Hai lần review độc lập
 
@@ -295,6 +305,8 @@ Review envelope là artifact riêng, không thêm field tùy tiện vào root-st
 
 ## 9. Dataset, split và leakage
 
+> **Trạng thái triển khai:** đã có split inventory/hash gate, exporter và dataset `decision_v6_nemotron_fit`; còn thiếu coverage đầy đủ các nhóm scenario, kiểm near-duplicate/alias ngữ nghĩa tự động và bộ held-out test độc lập đã chốt.
+
 - Gán nhóm split cho scenario nguồn trước augmentation/rollout; tất cả nhánh/source episodes/near-duplicates/semantic templates liên quan cùng connected component.
 - Không có tỷ lệ 80/20 tự động chưa được user chốt; config split phải ghi inventory và seed.
 - Held-out tool và alias-equivalent không xuất hiện trong train. Schema hash/name/description được kiểm cùng semantic grouping.
@@ -306,7 +318,9 @@ Review envelope là artifact riêng, không thêm field tùy tiện vào root-st
 
 ## 10. Teacher endpoint adapter
 
-Cấu hình cần user cung cấp sau: endpoint URL, model ID/version, phương thức auth, giới hạn/request capabilities và quyền sử dụng output để train. API key đọc từ môi trường, không chat/config/manifest. Không giả định endpoint tương thích OpenAI cho tới khi handshake xác nhận.
+> **Trạng thái triển khai:** transport đích mới là API trực tiếp; workspace JSONL hiện có chỉ phục vụ offline/lịch sử. User đã cung cấp base URL và model ID bên dưới; chưa kiểm giao thức, usage accounting, retry/cost enforcement hoặc cách ly dữ liệu theo role. Real rollout vẫn khóa.
+
+Cấu hình do user cung cấp: base URL chỉ lưu ngoài Git qua `TEACHER_BASE_URL`, model ID nguyên văn `ds/deepseek-flash(high)`. Đây là địa chỉ gateway local, không chứng minh inference chạy local hoặc dữ liệu không được chuyển ra ngoài. Chưa biết nhà cung cấp phía sau, quyền dùng output để train, bảng giá, request schema hoặc hỗ trợ usage. Không suy `(high)` là tham số reasoning; phải handshake và kiểm tài liệu gateway trước khi ánh xạ. API key đọc từ biến môi trường `TEACHER_API_KEY`, không ghi vào chat/config/manifest. Các key đã lộ trong hội thoại cần thu hồi/thay mới; không dùng chúng để kiểm kết nối trong lượt tài liệu này. Đường dẫn `/v1` không tự chứng minh tương thích OpenAI.
 
 Adapter có interface chung cho bốn role scenario_author/user/label/agent. Request/response có role tag, request ID, prompt/template hash, model/version, timestamp, generation config, token usage và sanitized error. Context không được tái sử dụng lẫn role.
 
@@ -317,6 +331,8 @@ Adapter có interface chung cho bốn role scenario_author/user/label/agent. Req
 - Không gọi thật trước endpoint/model/cost policy được xác nhận. Không gửi trace thật/clipboard/file riêng tư; scenario tổng hợp vẫn phải kiểm dữ liệu nhạy cảm.
 
 ## 11. Hạ tầng model/train
+
+> **Trạng thái triển khai:** một phần. Đã có trainer QLoRA, adapter `v6-nemotron4b-qlora-002` và test 20/20 trên mẫu train; chưa có eval độc lập dev/held-out đầy đủ, merge/export GGUF/Q4, eval lại sau lượng tử hóa hay rollback model.
 
 ### 11.1. Student hiện tại
 
@@ -343,13 +359,15 @@ Distill gọi model code, không có vòng train thứ hai. Runtime nhận predi
 
 ### 11.3. Profile thử nghiệm, không phải benchmark đã đạt
 
-NF4 + double quant, BF16 nếu probe pass; LoRA r16/alpha32/dropout0.05, q/k/v/o/gate/up/down; microbatch1/accum8, LR1e-4, 1–2 epochs, tổng sequence2048. Loss chỉ trên assistant decision target, prompt/padding mask -100. Dùng gradient checkpointing phù hợp stack đã kiểm; cache off khi train.
+NF4 + double quant, BF16 nếu probe pass; LoRA r16/alpha32/dropout0.05, q/k/v/o/up/down (Nemotron không có gate_proj); microbatch1/accum8, LR1e-4, 1–2 epochs, tổng sequence2048. Loss chỉ trên assistant decision target, prompt/padding mask -100. Dùng gradient checkpointing phù hợp stack đã kiểm; cache off khi train.
 
 Trước full run: validate dataset, overfit controlled fixtures không chứa dữ liệu test, mask/EOS checks, resume RNG/optimizer/scheduler, memory probe seq2048. Không truncate schema/evidence/JSON để ép vừa; fail có kiểm soát hoặc chọn profile đã duyệt.
 
 Checkpoint và export do model code ghi model/checkpoints/<run_id>/ và model/exports/<run_id>/; manifest ở model/manifests/. Dataset/audit ở data/datasets/. Không tự cleanup/xóa artifact ngoài retention được duyệt.
 
 ## 12. Module/file dự kiến
+
+> **Trạng thái triển khai:** nhiều module đã có trong `distill/`, `model/root/`, `configs/`; các module còn thiếu/gap cụ thể được liệt kê ở §16. Tên file trong cây dưới đây vẫn là phân rã thiết kế, không phải danh sách đã tồn tại.
 
 Đây là phân rã để coding sau, chưa phải file đã tồn tại:
 
@@ -388,6 +406,8 @@ Chỉ định module không tự cấp quyền tạo resource thực. Nếu cầ
 
 ## 13. Trình tự coding và gate
 
+> **Trạng thái triển khai:** các stage offline/mock đã làm một phần; stage real rollout/endpoint vẫn khóa. Bảng §16 ghi rõ phần nào đã có và phần nào còn thiếu.
+
 1. **Artifacts/contracts:** scenario/review/lineage schema, serializers, public-private projections, JSONL roundtrip tests.
 2. **Review:** export/import từng record, hash/stale/duplicate/idempotency/audit, edited target revalidation.
 3. **Sandbox/core:** checkpoint/clone/isolation, task pack API và oracle fixture tests; không chạy OS thật.
@@ -400,6 +420,8 @@ Chỉ định module không tự cấp quyền tạo resource thực. Nếu cầ
 Không tuyên bố pipeline end-to-end hoàn tất nếu stage 5 còn khóa. Có thể hoàn thiện/test module độc lập bằng fixture nhưng phải báo rõ mức bằng chứng.
 
 ## 14. Acceptance tests cho hạ tầng
+
+> **Trạng thái triển khai:** nhiều test offline đã có trong `tests/test_distill_*.py` và `tests/test_split_inventory_gate.py`; các test cần endpoint/real rollout/OS thật chưa thể chạy và chưa được coi là pass.
 
 Các ID DA-T* là test dự kiến bổ sung, không thay T*/ST* của Harness/skill:
 
@@ -435,11 +457,37 @@ Phần trăm schema/grounding và cổng chất lượng kế thừa RoadToDisti
 
 ## 15. Những việc chưa được coi là hoàn thành
 
-- Endpoint/model ID/auth format TM: chờ user cung cấp, không phải lựa chọn đã bị đoán.
+- Base URL/model ID TM đã được user cung cấp tại §10; auth protocol, provider phía sau gateway, model revision, usage và pricing vẫn chưa xác minh.
 - DA07 đã chốt lịch fork/horizon/call cap/tie-break; trọng số/chuẩn hóa, trần token/chi phí và endpoint phải được cấu hình và duyệt trước real rollout.
 - Task pack đầu tiên và tập scenario sản phẩm: chưa lấy CSV làm giới hạn/phạm vi thay user.
-- Schema JSON/test implementations: chưa tạo trong lượt tài liệu này.
-- Dữ liệu ACCEPTED để train: chưa có; 50 câu đang PENDING và chỉ kiểm form.
-- RoadToDistillation/contract D15 còn baseline 3–4B và teacher-first: cần đồng bộ quyết định mới trước freeze toàn bộ bộ tài liệu.
+- Dữ liệu ACCEPTED để train: đã có dataset `decision_v6_nemotron_fit` (959 train/410 dev) và adapter `v6-nemotron4b-qlora-002` huấn luyện từ đó; đây là dữ liệu simulator-only, chưa phải bằng chứng production hoặc coverage đầy đủ. CSV 50 câu trước đây chỉ kiểm form, không phải root-sft trực tiếp.
+- Real rollout/train end-to-end với TM thật, review workflow thật và endpoint adapter: chưa triển khai; xem §16.
 
 Tài liệu này hoàn thiện phần thiết kế đã được xác nhận, không tuyên bố môi trường hiện tại đã có hạ tầng distill đầy đủ hoặc có thể chạy train ngay.
+
+## 16. Trạng thái triển khai & phần còn thiếu (cập nhật 18/12/2026)
+
+Bảng dưới đây tách rõ phần đã có code/offline với phần chưa triển khai hoặc chưa đủ điều kiện bật. Roadmap tổng và ưu tiên P0/P1/P2 nằm ở [product.md](product.md).
+
+| Mảng | Đã có | Còn thiếu / blocker | Điều kiện hoàn thành |
+|---|---|---|---|
+| Real TM rollout | Mock teacher, request/response workspace, branch/config skeleton, `RunConfig` fail-closed | Chưa có adapter API trực tiếp; URL/model ID đã có ở §10 nhưng auth/usage/pricing chưa xác minh; chưa có per-request usage/token/cost accounting; chưa có trần token/scenario + cost cap được duyệt; chưa có durable budget/audit/crash recovery | User cấu hình endpoint + pricing + caps; adapter đo usage theo request; budget enforcement/reservation chống vượt trần; audit/coverage đầy đủ; rollout chỉ chạy khi fail-fast pass |
+| Role/workspace isolation | Role tag trong request, mock isolation, test fixture | Isolation thật chưa được kiểm chứng: workspace lịch sử có nguy cơ đọc toàn bộ dữ liệu; transport API mới cần tách context/session theo role và kiểm secret/private không lọt payload | Workspace/phiên role-limited thật; test public/private projection trên artifact thật; không log secret; quyền truy cập được pin trong manifest |
+| Local read-only + consent | Quy tắc §6.4, sandbox fake read, test read-only policy | Chưa có scope thư mục/cấu hình được user duyệt; chưa có symlink/junction guard, redaction secret, consent gửi dữ liệu ra TM, frozen observation corpus | User chốt phạm vi đọc + consent; implement allowlist/redaction/guard; test escape/secret; replay dùng frozen observations |
+| Oracle/task packs | `distill/oracle.py` fixture, simulator đọc state, test gate | Oracle tổng quát và vector điểm tiến triển chưa có; chưa có task pack inventory đầy đủ/independent oracle cho mọi nhóm | Inventory task pack; oracle tất định có evidence; test positive/negative/inconclusive; task pack thiếu oracle bị quarantine |
+| Review workflow | JSONL export/import, review store, approval/audit, test stale/duplicate/idempotency | Chưa có UI/tooling review từng sample hoàn chỉnh; chưa có revision-aware reaccept cho rejection; chưa có bằng chứng user duyệt từng sample trong môi trường thật | Workflow export → user ACCEPTED/REJECTED → import audit/revalidation; test sửa target/version; không tự ACCEPTED |
+| Dataset/split/coverage | `decision_v6_nemotron_fit` 959 train/410 dev; split inventory/hash gate; exporter/validator | Dataset simulator-only, thiếu coverage confirmation/recovery/multi-task/ops/research/competing tool; chưa có held-out test độc lập đầy đủ; kiểm near-duplicate/alias ngữ nghĩa chưa tự động | Bổ sung coverage theo nhóm; kiểm leakage/near-duplicate/alias; eval held-out; user review từng sample trước export |
+| Teacher endpoint adapter | Mock adapter/request workspace; guard real config | Chưa triển khai adapter API trực tiếp (timeout/cancel/schema fail-closed/retry-cost); URL/model ID đã cấu hình đích ở §10, còn thiếu xác minh auth/usage hook | Endpoint handshake khi user cung cấp; adapter không fallback âm thầm; retry không nhân đôi record; cost/usage ghi nhận |
+| ASR train/distill | ASR inference adapter local (`faster-whisper-small`, CPU int8) | `model/asr/train.py` mới là contract biên và raise `NotImplementedError`; chưa có checkpoint Whisper HF trainable, dữ liệu ASR review, WER/CER benchmark | Dataset ASR review; train thử trên nguồn trainable; eval WER/CER trước/sau; pin artifact mới và không dùng checkpoint inference-only để train |
+| Model export/eval | Adapter Nemotron QLoRA `v6-nemotron4b-qlora-002`, test 20/20 train | Chưa eval độc lập dev/held-out đầy đủ; chưa merge LoRA/export GGUF/Q4; chưa eval lại quantized; không còn model backup sau khi xóa Qwen | Báo cáo eval dev/held-out; sửa lỗi invalid/loop; export artifact + manifest/hash; eval quantized; quyết định rollback |
+
+- Runtime mới dùng API trực tiếp theo §10; role isolation là public/private context projection và session/request riêng theo role, không mặc định gateway giữ context an toàn. Workspace JSONL không còn là dependency bắt buộc của transport đích, nhưng fixture/offline vẫn được giữ.
+
+### 16.1. Ưu tiên xử lý trong hạ tầng distill
+
+1. **P1-4 (blocker real rollout):** usage accounting, durable budget/audit, workspace isolation thật và cấu hình endpoint/caps do user duyệt.
+2. **P1-5 (dữ liệu):** coverage task pack/oracle, review workflow từng sample, split/held-out và ASR train/WER.
+3. **P1-1 (deploy model):** eval dev/held-out, merge/quantized eval, rollback.
+4. **P2:** dọn code retrieval cũ và đồng bộ status lịch sử; các việc này không thuộc contract distill mới.
+
+Các mục trên cần user chốt trước khi mở khóa real collection/train; không tự đặt mặc định cho endpoint, trọng số, token/cost cap hoặc quyền đọc dữ liệu local.

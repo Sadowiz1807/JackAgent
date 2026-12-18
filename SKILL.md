@@ -3,7 +3,7 @@
 Phiên bản: **3.1 — ĐẶC TẢ CHUYỂN TIẾP** (skill_created hoãn thực thi; skill_id bằng tên chuẩn skill).
 Ngày: 10/12/2026.
 Trạng thái: **global source of truth cho skill của dự án.** [HARNESS.md](docs/HARNESS.md) tham chiếu tài liệu này và không định nghĩa lại skill.
-Thay đổi so với v1.0: skill được **chia theo namespace**; thêm nhóm `research`; thêm skill bắt buộc `skill_created`.
+Thay đổi lịch sử v1.0: skill chia namespace và thêm research; yêu cầu skill_created bắt buộc của bản cũ đã được thay bằng hoãn thực thi tại §11.
 Thay đổi so với v2.0: resource manifest là **`resource.json`**; `allowed_resources` phải kèm **đường dẫn tương đối dự án**; research **cache nội dung web**; các mục treo ở §10.5 đã chốt.
 Thay đổi v2.2: thêm **S19** (một skill một bản chất tác động) và **S20** (`skill_id` buộc cho call ghi); research quota là sub-limit của `tool_calls`; tách `registry_version` khỏi `model_version`; Checkpoint ở `model/checkpoints/`. Quyết định mới thay yêu cầu standalone: `distill/` hỗ trợ dữ liệu/điều phối, được gọi model code; model sở hữu train và export.
 
@@ -138,7 +138,7 @@ resources/                        ← THƯ MỤC DÙNG CHUNG, chứa MỌI resou
 ## Notes             (tuỳ chọn, không parse)
 ````
 
-**BẮT BUỘC**: compiler chỉ đọc **(a)** front-matter YAML và **(b)** bảng trong `## Flow`. Phần khác là narrative cho người đọc.
+**BẮT BUỘC**: compiler đọc front-matter YAML và bảng `## Flow` với skill tuyến tính; skill dùng `flow_variants` đọc nhánh trong front-matter theo §5.3.1, không yêu cầu đồng thời bảng Flow. Phần khác là narrative cho người đọc.
 
 ### 5.2. Front-matter
 
@@ -441,7 +441,7 @@ MẶC ĐỊNH: `policy.skill_enforcement = strict`. Advisory chỉ dùng sandbox
 - Path file runtime là parameter, có thể truy cập toàn máy theo quyền tài khoản OS; không hardcode path máy trong source/config/manifest.
 - proc.run hỗ trợ executable/argv và PowerShell script sau confirmation toàn proposal; không tự nâng quyền hoặc fallback shell. Skill run_tests không tự trở thành skill cho mọi command: cần skill command riêng được review trước khi kích hoạt phạm vi mới.
 - app.catalog đọc App Paths/Start Menu và đăng ký bổ sung; nhiều ứng viên phải hỏi. Browser mặc định khi user không chỉ định; nếu chỉ định không fallback âm thầm.
-- files.open/browser.open_url: request được gửi không chứng minh nội dung đã mở đúng; verification unknown không cho COMPLETED. File thực thi chuyển sang proc.run cần confirmation.
+- files.open/browser.open_url: theo quyết định user mới, được đăng ký/gửi yêu cầu mở dù chưa xác minh được trạng thái đích; phải trả verification unknown và không finish success/auto-complete nếu thiếu evidence. Ngoại lệ chỉ cho hai hành vi mở này, không mở rộng sang write khác; đối chiếu schema/loader/validator/test trước bật production theo HARNESS §10. File thực thi chuyển sang proc.run cần confirmation.
 - text.transform tóm tắt trích xuất local, không LLM/cloud. Clipboard không được gửi lên teacher endpoint.
 - ask_user vẫn là JSON decision nội bộ; chỉ question.text đi vào UI/TTS, không đọc JSON/token/metadata.
 - Source resource mới không đồng nghĩa skill validated hoặc đã kiểm thử OS thật. Trạng thái chi tiết nằm trong status/skills_status.md.
@@ -623,7 +623,7 @@ Agent khác muốn tạo skill **BẮT BUỘC** theo trình tự:
 6. `completion_checks` dùng capability `read`.
 7. Compile pass S1–S20 + NS1–NS8 + P1–P5.
 8. ≥5 scenario trong `fixtures/`, gồm ≥1 ca lỗi.
-9. Sandbox pass ⇒ mới `validated`.
+9. Sandbox pass đủ điều kiện ⇒ đề nghị user/CI nâng `validated`; agent không tự nâng trạng thái.
 
 ---
 

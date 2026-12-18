@@ -130,7 +130,7 @@ flowchart TD
 
 ### 3.4. Version stamp
 
-Phiên bản đặc tả đích: `event/1.0`, `router/2.0`, `question/2.0`, `root-step/2.0`, `root-decision/2.0`, `capability/1.0`, `policy/2.0`, `root-sft/2.0` (dataset), `root-request/1.0`, `turn-segments/1.0`. Major 2 bao gồm proposal confirmation, argument_context, segment binding, latest_message đóng và memory/evidence projection. Input/output version thuộc hai contract riêng; validator đối chiếu từng version với registry, không so tên schema input bằng tên schema output. Schema/fixture/test nền đã có trong `contracts/` và `tests/`; đây vẫn là version đặc tả chờ freeze, chưa phải tuyên bố mọi edge case đã kiểm chứng. Skill **không có** contract version riêng — nguồn chuẩn là `SKILL.md`; artifact compile dùng `skill-compiled/1.0`.
+Phiên bản đặc tả đích: `event/1.0`, `router/2.0`, `question/2.0`, `root-step/2.0`, `root-decision/2.0`, `capability/1.0`, `policy/2.0`, `root-sft/2.0` (dataset), `root-request/1.0`, `turn-segments/1.0`. Major 2 bao gồm proposal confirmation, argument_context, segment binding, latest_message đóng và memory/evidence projection. Input/output version thuộc hai contract riêng; validator đối chiếu từng version với registry, không so tên schema input bằng tên schema output. Schema/fixture/test nền đã có trong `contracts/` và `tests/`; đây vẫn là version đặc tả chờ freeze, chưa phải tuyên bố mọi edge case đã kiểm chứng. Skill **không có** contract version riêng — nguồn chuẩn là `SKILL.md`; artifact compile dùng `skill-compiled/1.0` cho Flow tuyến tính và `skill-compiled/1.1` cho flow_variants; snapshot có variants dùng `root-step/2.1` theo §8.6.
 
 ### 3.5. `model_version` và `registry_version` (tách biệt)
 
@@ -587,7 +587,7 @@ Vi phạm lần hai ⇒ task `FAILED` với `reason_code` tương ứng. **Khôn
 | `execution.verification` | enum | `readback`, `output_assert`, `none` |
 | `executor_binding` | object | Nội bộ, **không** vào prompt; trỏ `{resource_id, entrypoint}` (§12.5) |
 
-**BẮT BUỘC**: capability có `effect ≠ read` và `verification = none` **không** được đăng ký. Lý do: không thể chứng minh hoàn tất (L3).
+**Quyết định cập nhật của user:** cho phép đăng ký/dispatch thao tác mở file/browser có giới hạn xác minh được khai rõ, kể cả khi chưa xác minh được trạng thái đích. Executor phải trả verification `unknown`, không được tự gắn `verified`; request gửi thành công không đủ để `finish success` hoặc auto-complete. Ngoại lệ này chỉ cho hành vi mở file/browser đã đăng ký, không tự áp cho capability ghi khác. Đây là thay đổi đặc tả chuyển tiếp: phải đối chiếu schema/loader/validator và bổ sung regression tests trước bật production; không coi sửa tài liệu là implementation đã pass.
 
 ---
 
@@ -598,11 +598,11 @@ Vi phạm lần hai ⇒ task `FAILED` với `reason_code` tương ứng. **Khôn
 | effect | Tự động? | Confirmation | Ghi chú |
 |---|---|---|---|
 | `read` | ✅ | không | Phải idempotent |
-| `write` | ✅ nếu `verification ≠ none` | không bắt buộc mặc định | Không verify được ⇒ không đăng ký; confirmation không thay verification |
+| `write` | ✅ theo quyền/skill và khai báo verification | không bắt buộc mặc định | Ngoại lệ mở file/browser tại §10 có thể trả unknown; không finish success hoặc auto-complete khi thiếu evidence |
 | `destructive` | ❌ | **bắt buộc** | Token one-shot |
 | `external` | ❌ | **bắt buộc** + `policy.external_search_enabled` | |
 
-**Ghi chú (chốt 10/12/2026)**: nhóm skill `ops.*` (mở app/web) **không** cần confirmation — chúng là `effect = write` có verification; chỉ `destructive` và `external` mới cần.
+**Ghi chú:** nhóm skill `ops.*` mở app/web có `effect = write` không mặc định cần confirmation; vẫn phải qua quyền/skill. Mở file/browser có thể trả verification unknown theo §10, không được báo đã đạt trạng thái đích. `destructive` và `external` bắt buộc confirmation.
 
 ### 11.2. Confirmation token
 
@@ -687,6 +687,7 @@ S-rules (định dạng) nằm ở SKILL.md; dưới đây là luật **thực t
 | `system.` | `system.state.report` | executable | `system.state`, `audio.device` | read |
 | `system.` | `system.file.find_open` | executable | `files.search`, `files.open` | write |
 | `system.` | `system.clipboard.summarize` | executable | `clipboard`, `text.transform` | write |
+| `system.` | `system.proc.run_command` | executable | `proc.run` | external |
 | `system.` | `system.proc.run_tests` | executable | `proc.run`, `files.index` | external |
 | `ops.` | `ops.app.launch` | executable | `app.catalog`, `app.launcher`, `proc.status` | write |
 | `ops.` | `ops.web.open_url` | executable | `browser.launch` | write |
@@ -695,7 +696,7 @@ S-rules (định dạng) nằm ở SKILL.md; dưới đây là luật **thực t
 | `research.` | `research.user.ask` | **advisory** | — | — |
 | meta (hoãn) | `skill_created` | draft thông tin, chưa executable | Chưa kích hoạt | — |
 
-Chi tiết flow, biến, completion check: SKILL.md §9. Trong repo đã có 3 skill mẫu (`system.state.report`, `system.audio.set_volume`, `research.user.ask`) ở trạng thái `draft`; catalog đầy đủ 10 skill/18 resource chưa build. `system.state.report` vẫn là bootstrap gate và cần user/CI nâng `validated` sau sandbox test.
+Chi tiết flow, biến, completion check: SKILL.md §9. Repo có 4 skill draft (`system.state.report`, `system.audio.set_volume`, `system.proc.run_command`, `research.user.ask`). Catalog mục tiêu gồm 11 skill runtime, ngoài ra `skill_created` được hoãn; không coi resource có source là skill đã validated. `system.state.report` vẫn là bootstrap gate và cần user/CI nâng `validated` sau sandbox test.
 
 **BẮT BUỘC**: chỉ `system.state.report` là bootstrap gate trong danh mục này. Agent dự án tự tạo skill được hoãn sang phiên bản sau; không kích hoạt quyền ghi từ bản draft skill_created.
 
@@ -1010,7 +1011,7 @@ Sau P1e mới tải model (P2/PD phase). Fake-root tests chỉ giảm rủi ro H
 | C18–C20 (citation `[S1]`, casing, `text_normalized`) | Ngoài phạm vi tài liệu này — thuộc chỉnh sửa văn bản của ARCHITETURE/RoadToTrainModel |
 | C21 task thiếu steps | §8.4 `steps[]` |
 
-**CHƯA CHỐT** (không thuộc phạm vi tài liệu này): chọn TTS engine, chọn ASR checkpoint, ngưỡng latency/accuracy sản phẩm, multi-user. Các lựa chọn này phải được user xác nhận trực tiếp; decision log cũ chưa có trong repo.
+**CHƯA CHỐT**: TTS engine, backend capture, ngưỡng latency/accuracy sản phẩm, multi-user. ASR đã có checkpoint triển khai `Systran/faster-whisper-small` CPU int8 nhưng chưa nghiệm thu chất lượng; root hiện tại là Nemotron-Mini-4B-Instruct. Frontend theo `frontend.md`: pygame + push-to-talk, không yêu cầu chọn lại UI framework.
 
 ---
 

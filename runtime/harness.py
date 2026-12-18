@@ -122,7 +122,10 @@ class Harness:
 
     def _predict(self, prompt: str) -> dict[str, Any]:
         predictor = self.predictor
-        raw = predictor.predict(prompt) if hasattr(predictor, "predict") else predictor(prompt)  # type: ignore[operator]
+        try:
+            raw = predictor.predict(prompt) if hasattr(predictor, "predict") else predictor(prompt)  # type: ignore[operator]
+        except json.JSONDecodeError as exc:
+            raise error("schema_invalid", f"model output is not JSON: {exc.msg}") from exc
         if isinstance(raw, str):
             try:
                 raw = json.loads(raw)

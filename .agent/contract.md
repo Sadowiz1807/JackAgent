@@ -23,8 +23,12 @@
 | `docs/HARNESS.md` | Contract `root-step/2.0`, `root-decision/2.0`, `router/2.0`, `question/2.0`, `event/1.0`, `capability/1.0`, revision, quyền, scheduler, recovery | Contract và hành vi Harness |
 | `SKILL.md` | Namespace skill, `SKILL.md`, `resource.json`, compile, `skill_created` | Skill và resource |
 | `docs/RoadToDistillation.md` | Distill, dataset `root-sft/2.0`, QLoRA, cổng đánh giá | Dữ liệu và quy trình model |
+| `docs/DistillationAchirtechture.md` | SM/TM, workspace, nhánh, ngân sách và hạ tầng distill | Điều phối training |
+| `docs/DataTemplate.md` | Form utterance và audit nhiễu ASR tổng hợp | Form dữ liệu ngôn ngữ; không thay dataset schema |
+| `docs/frontend.md` | Audio/UI pygame, tích hợp ASR/TTS | Yêu cầu frontend; không thay contract Harness |
+| `docs/product.md` | Roadmap, phụ thuộc, trạng thái và tiêu chí nghiệm thu | Kế hoạch sản phẩm; không tự nới gate kỹ thuật |
 
-**AG-2**: Bốn tài liệu thiết kế nguồn chuẩn là `docs/ARCHITETURE.md`, `docs/HARNESS.md`, `SKILL.md` và `docs/RoadToDistillation.md`; file này sở hữu hành vi agent. Review, kế hoạch và decision log không thay thế nguồn chuẩn, không đặt trong `docs/`.
+**AG-2**: Sáu tài liệu kỹ thuật nguồn chuẩn là `docs/ARCHITETURE.md`, `docs/HARNESS.md`, `SKILL.md`, `docs/RoadToDistillation.md`, `docs/DistillationAchirtechture.md` và `docs/DataTemplate.md`; file này sở hữu hành vi agent. Theo yêu cầu mới của user, `docs/frontend.md` sở hữu yêu cầu frontend/UI và `docs/product.md` tổng hợp roadmap/phụ thuộc/trạng thái sản phẩm. Hai tài liệu mới không tự thay schema, quyền, gate review hoặc contract kỹ thuật. Review/decision log tự phát vẫn không đặt trong `docs/`; ngoại lệ được user chỉ định cho hai tài liệu mới không mở quyền tạo báo cáo tùy ý.
 
 ---
 

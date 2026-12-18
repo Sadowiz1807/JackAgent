@@ -1,8 +1,8 @@
 {
   "model": {
     "model_version": "sandbox/fake-root",
-    "context_limit_tokens": 6144,
-    "max_new_tokens": 512
+    "context_limit_tokens": 4096,
+    "max_new_tokens": 384
   },
   "policy": {
     "external_search_enabled": true,

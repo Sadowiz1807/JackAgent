@@ -1,0 +1,6 @@
+pygame
+sounddevice
+faster-whisper==1.2.1
+winrt-runtime; sys_platform == 'win32'
+winrt-Windows.Media.SpeechSynthesis; sys_platform == 'win32'
+winrt-Windows.Storage.Streams; sys_platform == 'win32'

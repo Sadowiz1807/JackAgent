@@ -1,8 +1,8 @@
 {
   "model": {
-    "model_version": "unset/pending-distillation",
-    "context_limit_tokens": 6144,
-    "max_new_tokens": 512
+    "model_version": "Nemotron-Mini-4B-Instruct@791833e92ebddb0bc2c1007f6d2b6764f886a2ae+adapter:v6-nemotron4b-qlora-002",
+    "context_limit_tokens": 4096,
+    "max_new_tokens": 384
   },
   "policy": {
     "external_search_enabled": true,
